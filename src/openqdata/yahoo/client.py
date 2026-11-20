@@ -73,7 +73,7 @@ class YFClient(object):
     """ Schema for the :class:`pandas.DataFrame` returned by :func:`has_earnings` """
 
     @_cache_polars.cache(
-        "0.1",
+        "0.2",
         uid=lambda ticker, start, end : f"has_earnings/{ticker}/{fmt_date(start)}_{fmt_date(end)}",
         exclude_args=['self']) # 'self' is excluded fromm the arguments as it does not affect the output.
     def has_earnings(self, ticker: str, start: date, end: date) -> pl.DataFrame:
@@ -92,11 +92,21 @@ class YFClient(object):
         if qt in self.NO_EARNINGS_TYPES:
             return pl.DataFrame(schema=self.SCHEMA_HAS_EARNINGS)
 
-        earnings_dates = t.earnings_dates
-        if earnings_dates is None or earnings_dates.empty:
-            return pl.DataFrame(schema=self.SCHEMA_HAS_EARNINGS)
-        earnings_dates = [dt.date() for dt in earnings_dates.index]
-        earnings_dates = [dt for dt in earnings_dates if start <= dt <= end]
+        # Yahoo caps each request at 100 rows. Page until the requested history
+        # is covered or a page has fewer than 100 non-null announcement dates.
+        batch_size, offset = 100, 0
+        earnings_dates = set()
+        while True:
+            page = t.get_earnings_dates(limit=batch_size, offset=offset)
+            if page is None or page.empty:
+                break
+            page_dates = [value.date() for value in page.index if pd.notna(value)]
+            earnings_dates.update(value for value in page_dates if start <= value <= end)
+            if len(page_dates) < batch_size or min(page_dates) <= start:
+                break
+            offset += batch_size
+            # yfinance's per-Ticker earnings cache keys by limit, ignoring offset.
+            t = yf.Ticker(ticker)
         earnings_dates = sorted(earnings_dates)
         df = pl.DataFrame(
             dict(

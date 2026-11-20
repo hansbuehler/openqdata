@@ -458,3 +458,24 @@ def test_filtered_cache_fits_after_selection(linear_day, monkeypatch):
     retained = expected.loc[expected.expiry_id.isin(result.expiry_id), keys].reset_index(drop=True)
     pd.testing.assert_frame_equal(result[keys].reset_index(drop=True), retained)
     assert np.isfinite(result.pure_fitX_price).all()
+
+
+@pytest.mark.parametrize("skip_bad_days", [False, True])
+def test_time_series_all_empty_days_raise_explicit_error(monkeypatch, skip_bad_days):
+    definition = TimeSeriesDefinition()
+    schema = timeseries.SCHEMA_OPTION_DAY(definition.mk_arb_free, definition.options_filter.normalize)
+    empty = pd.DataFrame({name: pd.Series(dtype=dtype) for name, dtype in schema.items()})
+    monkeypatch.setattr(timeseries, "filter_options_day", lambda **kwargs: empty)
+    with pytest.warns(UserWarning, match="no data after filtering"):
+        with pytest.raises(RuntimeError, match="No option data remains for SPX.*after filtering"):
+            build_time_series("SPX", DateRange(DAY, DAY), include_fields=None, exclude_fields=None,
+                              time_series_def=definition, skip_bad_days=skip_bad_days,
+                              override_cache_mode="off", verbose=Context.quiet)
+
+
+def test_time_series_no_eligible_dates_raise_explicit_error(monkeypatch):
+    dates = DateRange(DAY, DAY)
+    monkeypatch.setattr(dates, "get_business_days", lambda: [])
+    with pytest.raises(RuntimeError, match="No eligible business days for SPX"):
+        build_time_series("SPX", dates, include_fields=None, exclude_fields=None,
+                          time_series_def=TimeSeriesDefinition(), override_cache_mode="off", verbose=Context.quiet)

@@ -133,7 +133,7 @@ def build_time_series_uid(ticker, date_range, include_fields, exclude_fields, ti
 
 _PER_DAY_FIELDS = {'ticker','date','spot','spot_prev','spot_ref','spot_ret','time_y'} # not all fields are present, depending on settings
 
-@_processing_timeseries(fmt=SubDir.PYTREE_HDF5).cache( "0.2", dependencies=[filter_options_day, build_time_series_uid],uid=build_time_series_uid )
+@_processing_timeseries(fmt=SubDir.PYTREE_HDF5).cache( "0.3", dependencies=[filter_options_day, build_time_series_uid],uid=build_time_series_uid )
 def build_time_series(   
                   ticker : str,
                   date_range : DateRange, *,
@@ -194,6 +194,8 @@ def build_time_series(
     """
 
     dates            = sorted( set(date_range.get_business_days())-set(BAD.DAYS_ALL) )
+    if not dates:
+        raise RuntimeError(f"No eligible business days for {ticker} in {date_range} after excluding known bad days.")
     source_schema    = SCHEMA_OPTION_DAY(time_series_def.mk_arb_free, time_series_def.options_filter.normalize)
     source_fields    = set(source_schema)                   # what the source offers
     applicable_fields= source_fields - {'call_symbol','put_symbol'}
@@ -291,6 +293,8 @@ def build_time_series(
         return results, max_options
 
     results, max_num_options = load_data()
+    if not results:
+        raise RuntimeError(f"No option data remains for {ticker} in {date_range} after filtering and skipping empty days.")
     num_steps = len(results)
 
     # allocate memory

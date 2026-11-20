@@ -61,13 +61,13 @@ def _fetch_fred_series(api_key: str, series_id: str, start: date, end: date) -> 
     return df
 
 
-@_fred_cache.cache("0.2", uid=lambda start, end: f"fred/{start}_{end}")
+@_fred_cache.cache("0.3", uid=lambda start, end: f"fred/{start}_{end}")
 def load_fred_rates(start: str | date, end: str | date) -> pl.DataFrame:
     """
     Download SOFR, EFFR, DGS1MO, DGS3MO, DGS6MO from FRED and return as unscaled floats.
 
     Adds ``on`` column defined as SOFR when available, otherwise EFFR, otherwise DGS1MO.
-    Only returns dates that have at least one non-zero rate. All rate columns are
+    Only returns dates that have at least one observed rate, including zero or negative rates. All rate columns are
     forward-filled so there are no trailing nulls.
 
     Requires ``FRED_API_KEY`` environment variable.
@@ -104,7 +104,7 @@ def load_fred_rates(start: str | date, end: str | date) -> pl.DataFrame:
         (pl.col("DGS6MO") / 100.0).cast(pl.Float32).alias("dgs6mo"),
     ).select(["date"] + rate_cols)
 
-    df = df.filter(pl.sum_horizontal([pl.col(c).fill_null(0.0) for c in rate_cols]) != 0.0)
+    df = df.filter(pl.any_horizontal([pl.col(c).is_not_null() for c in rate_cols]))
 
     df = df.with_columns(
         pl.when(pl.col("sofr").is_not_null())
