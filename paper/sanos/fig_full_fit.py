@@ -1,8 +1,8 @@
 """Reproduce the full-surface fit figures of the SANOS paper (arXiv:2601.11209v4).
 
 Figures "fullfit" (1/6 to 6/6) show a SANOS surface with smoothness eta = 0.25 fitted to SPX on
-2025-05-06, one panel per expiry, eight panels per page. This script follows the notebook that
-produced them (``assess_fit`` in ``viz_sanos_strikes_issue.ipynb``):
+2025-05-06, one panel per expiry, eight panels per page. This script follows the original analysis
+that produced them:
 
 1. clean and enrich the day (default ``RawDayFilter`` and ``ExpiryFilter``);
 2. fit the linear arbitrage-free surface ``MkArbFree()`` per expiry and across expiries;
@@ -40,7 +40,7 @@ PANELS_PER_PAGE = (2, 4)
 
 
 def select_options(d: date, *, live: bool, max_options: int) -> pd.DataFrame:
-    """Clean, fit linearly without arbitrage, then apply ``OptionsFilter``, as the notebook does."""
+    """Clean, fit linearly without arbitrage, then apply ``OptionsFilter``, as the original analysis did."""
     from cdxcore.verbose import Context
     from openqdata.arbfree.arbfree import MkArbFree
     from openqdata.widb.arbfree import mk_arb_free_day

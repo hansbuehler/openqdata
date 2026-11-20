@@ -1,5 +1,34 @@
 # WIDB benchmark data
 
+## Performance
+
+SPX, 5,151 trading days from 2005-01-03 to 2025-08-29 (early closes excluded). Every daily fit completed and passed an independent audit of its no-arbitrage constraints. `all` is every usable quote; `flt` is the selected book of at most 1,000 liquid, near-the-money options.
+
+| Population | Smoothness η | Within bid/ask (mean daily) | Excess outside, in half-spreads (mean daily) | Median fit time |
+|---|---:|---:|---:|---:|
+| all | 0 (linear) | 97.9% | 0.37 | 6.5 s |
+| all | 0.1 | 97.7% | 0.28 | 9.8 s |
+| all | 0.25 | 94.1% | 0.62 | 9.8 s |
+| flt | 0 (linear) | 99.5% | 0.18 | 0.66 s |
+| flt | 0.1 | 99.1% | 0.35 | 1.2 s |
+| flt | 0.25 | 95.0% | 0.77 | 1.2 s |
+
+### Time series of daily fits, 2005–2025
+
+One value per trading day; columns are smoothness 0, 0.1 and 0.25. Rows: within bid/ask on the full book and on the filtered book, conditional mean and median excess outside bid/ask (in half-spreads), fit time, and the number of paired options fitted.
+
+**Surfaces fitted to all options** (`all`):
+
+![Time series of daily fits to all options](../figures/sanos-all-population-comparison.png)
+
+**Surfaces fitted to the 1,000 filtered options** (`flt`):
+
+![Time series of daily fits to the filtered options](../figures/sanos-flt-population-comparison.png)
+
+Coverage is measured against the constructed reference call quotes the fitter calibrates to. The excess is averaged over the options outside bid/ask only. Fit time is the solver time for one day's surface. The [interpolation quality](fit-quality.md) page has the daily graphs, the comparison against the original call and put markets, and solver statistics.
+
+## What the data contain
+
 The WIDB benchmark data are **cleaned market data with an arbitrage-free interpolation**. For each day, the pipeline produces the following:
 
 - **Cleaned quotes.** Daily [WIDB](../connectors/widb.md) option books with bad data removed, calls and puts paired, implied forwards estimated, and expiries validated. They come in two populations: every usable quote (`all`), and a selected book of liquid, near-the-money options (`flt`).

@@ -15,7 +15,22 @@ bars = client.fetch_bars("AAPL", date(2020, 1, 1), date(2020, 1, 15), adjusted=F
 1. [Configure the storage locations](../getting-started.md#storage-locations).
 2. Create an account. The [Massive quickstart](https://massive.com/docs/rest/quickstart) explains API tokens.
 3. Set `MASSIVE_TOKEN` to your token.
-4. Run [`notebooks/viz_trades_quotes.ipynb`](../../src/openqdata/massive/notebooks/viz_trades_quotes.ipynb) to check access.
+4. Check access by downloading one day for an underlying and one of its options:
+
+```python
+from datetime import date
+from openqdata.massive import MassiveClient
+
+client = MassiveClient()
+d = date(2024, 6, 17)
+for ticker in ("SPY", "O:SPY240624C00462000"):
+    summary = client.fetch_day_summary(ticker, d, adjusted=True)
+    trades = client.fetch_trades(ticker, d)
+    quotes = client.fetch_quotes(ticker, d)
+    print(ticker, summary, f"{trades.height} trades, {quotes.height} quotes")
+
+has_quotes, has_trades = client.has_any_quotes_or_trades("O:SPY240624C00524000", d)
+```
 
 `MassiveClient("work")` adds an optional in-session cache below `processed`. It is meant to speed up an interactive session, not to store data long term.
 
@@ -36,6 +51,41 @@ bars = client.fetch_bars("AAPL", date(2020, 1, 1), date(2020, 1, 15), adjusted=F
 | `/vX/reference/tickers/{ticker}/events` | `has_ticker_changes`, through the Massive SDK |
 
 The table covers the endpoints this package uses, not Massive's full product. Expired contracts are requested with `as_of`. Option quotes and trades start on 2022-03-07 (`MassiveClient.START_DATE`).
+
+## Trade and quote schema
+
+`fetch_trades` and `fetch_quotes` return one Polars row per SIP record for a ticker and day, sorted by `(ts_ns, sequence_number)`. An empty day returns an empty frame with the same schema. The schemas are `MassiveClient.SCHEMA_TRADES` and `MassiveClient.SCHEMA_QUOTES`.
+
+**Trades** (`fetch_trades`, endpoint `/v3/trades/{ticker}`):
+
+| Column | Type | Meaning |
+|---|---|---|
+| `ts_ns` | `Datetime[ns, America/New_York]` | SIP timestamp, nanosecond resolution, in New York time. |
+| `price` | `Float64` | Trade price in USD; per share for options (premium), as quoted. |
+| `size` | `Float64` | Shares for stocks, contracts for options. |
+| `trade_code` | `UInt32` | Bitmask of `ConditionFlag`s packed from the vendor condition IDs by `trade_conds.pack_conditions`. Unknown condition IDs raise an error. |
+| `sequence_number` | `UInt64` | Vendor sequence number; orders records with the same timestamp. |
+
+**Quotes** (`fetch_quotes`, endpoint `/v3/quotes/{ticker}`):
+
+| Column | Type | Meaning |
+|---|---|---|
+| `ts_ns` | `Datetime[ns, America/New_York]` | SIP timestamp, nanosecond resolution, in New York time. |
+| `bid_price`, `ask_price` | `Float64` | Best bid and ask in USD, as quoted. |
+| `bid_size`, `ask_size` | `Float64` | Size at the bid and ask: shares for stocks, contracts for options. |
+| `sequence_number` | `UInt64` | Vendor sequence number; orders records with the same timestamp. |
+
+Both are raw tapes: they cover the whole day including extended hours, keep crossed or locked quotes, and apply no condition filter. To test a trade condition yourself:
+
+```python
+import polars as pl
+from openqdata.massive.trade_conds import NORMAL_TRADE_EXCLUDE_FLAGS, ConditionFlag
+
+regular = trades.filter((pl.col("trade_code") & int(NORMAL_TRADE_EXCLUDE_FLAGS)) == 0)
+closing = trades.filter((pl.col("trade_code") & int(ConditionFlag.CLOSING_PRINT)) != 0)
+```
+
+`filter_valid_quotes(ticker, d)` returns the quote tape restricted to the session, with invalid timestamps, prices or sizes and crossed or locked markets removed.
 
 ## Trades, quotes and conditions
 
@@ -88,6 +138,51 @@ contracts = filter_contracts_between(
 | `max_mns` | Maximum absolute normalized strike, $\lvert \log(K/S_\mathrm{prev}) \rvert / (0.1\sqrt{T})$ with five-day regularization. $S_\mathrm{prev}$ is the previous close adjusted to today's unadjusted price. |
 | `min_opt_vol_k` | Minimum previous-day cash volume, in thousands of USD. |
 
-[`notebooks/download_options_quotes_trades.ipynb`](../../src/openqdata/massive/options/notebooks/download_options_quotes_trades.ipynb) walks through a complete example: it selects one underlying and date, filters the contracts, and downloads quotes and trades for every selected contract.
+`filter_contracts` returns every listed contract with a `reject_code`; `REJECTED.USED` marks the selected ones. It checks today's quote availability, and `drop_no_trades_today=False` keeps options that were quoted but not traded.
+
+The following example selects one underlying and date, filters its contracts, and downloads the quote and trade tapes of **every selected contract**. Both fetch methods page automatically and cache each option separately, so a rerun only retries what failed. A full chain can be large; the loop keeps only row counts in memory.
+
+```python
+from datetime import date
+from time import monotonic
+
+import polars as pl
+
+from openqdata.massive import MassiveClient
+from openqdata.massive.options.contracts import REJECTED, ContractsFilter, filter_contracts
+from openqdata.pool import PoolConfig
+
+underlying, d = "SPY", date(2024, 1, 2)
+client = MassiveClient()
+contracts = filter_contracts(
+    underlying, d,
+    contracts_filter=ContractsFilter(max_dte=7, max_mns=2.0, min_opt_vol_k=1.0),
+    exclude_half_days=True,
+    drop_no_trades_today=False,
+    pool_config=PoolConfig.off(),
+)
+selected = contracts.filter(pl.col("reject_code") == REJECTED.USED)["ticker"].to_list()
+print(f"{len(selected)} of {contracts.height} contracts selected")
+
+rows, started = [], monotonic()
+for i, option in enumerate(selected, 1):
+    row = {"ticker": option, "quote_rows": None, "trade_rows": None, "error": ""}
+    errors = []
+    for column, fetch in (("quote_rows", client.fetch_quotes), ("trade_rows", client.fetch_trades)):
+        try:
+            row[column] = fetch(option, d).height
+        except Exception as error:   # record and continue with the next option
+            errors.append(f"{column}: {type(error).__name__}: {error}")
+    row["error"] = "; ".join(errors)
+    rows.append(row)
+    print(f"{i}/{len(selected)} {option}: {row['quote_rows']} quotes, {row['trade_rows']} trades, "
+          f"{monotonic() - started:.0f}s {row['error']}", flush=True)
+
+summary = pl.DataFrame(rows, schema={"ticker": pl.String, "quote_rows": pl.Int64,
+                                     "trade_rows": pl.Int64, "error": pl.String})
+print(summary.filter(pl.col("error") != ""))
+```
+
+The trade tapes are raw. For the standard condition and session filter, use `filter_valid_trades(option, d)` from `openqdata.massive.processing`.
 
 `openqdata.massive.tickers` builds ticker-level series: unadjusted trades, weighted mids, one-second bars, listing dates and filtered histories. `openqdata.massive.expiries` classifies listed expiries.

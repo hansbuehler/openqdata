@@ -16,7 +16,22 @@ client = WIDBClient()
    ![Creating the pgpass file](../../src/openqdata/widb/images/widb-login.png)
 
 4. Set `WRDS_USERNAME` to your account name. Setting `WRDS_OFF=1` disables live access.
-5. Run [`notebooks/viz_client.ipynb`](../../src/openqdata/widb/notebooks/viz_client.ipynb) to check the connection.
+5. Check the connection by loading one day:
+
+```python
+from datetime import date
+from openqdata.widb import WIDBClient
+
+client = WIDBClient()
+secid = client.lookup_secid("SPX")
+d = date(2024, 12, 24)
+zero_curve = client.zero_curve(d)
+spot = client.spot_price(secid, d)
+forwards = client.forwards(secid, d)
+options = client.options(secid, d)
+print(f"SPX ({secid}) spot {spot}: {len(options)} option quotes, "
+      f"{len(forwards)} forwards, {len(zero_curve)} zero-curve points")
+```
 
 WRDS allows a limited number of concurrent connections per account. **Use at most four download processes.**
 

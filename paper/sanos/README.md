@@ -31,7 +31,7 @@ Both scripts fit `MkArbFree(no_arb_mode="surface", mid_fit_weight=0.1)` to the c
 - Each surface is fitted to the quotes of all expiries up to and including the plotted one. That surface has no calendar or strike arbitrage on every fitted expiry. Later expiries are left out only for speed.
 - The model density is the second strike derivative of the fitted calls. The "market" density is the discrete butterfly of mid prices at the quoted strikes; red marks show where it is negative, which means the mids contain arbitrage.
 
-**Full-surface figure.** This follows the notebook that produced it (`assess_fit` in `viz_sanos_strikes_issue.ipynb`). It cleans the day, fits the linear arbitrage-free surface `MkArbFree()`, selects options with `OptionsFilter` capped at 1,000 (`--max-options`), and fits η = 0.25 to the selection.
+**Full-surface figure.** This follows the original analysis that produced it. It cleans the day, fits the linear arbitrage-free surface `MkArbFree()`, selects options with `OptionsFilter` capped at 1,000 (`--max-options`), and fits η = 0.25 to the selection.
 
 ## Differences from the paper
 
