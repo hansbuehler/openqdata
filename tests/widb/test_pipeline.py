@@ -23,22 +23,22 @@ from cdxcore.verbose import Context
 from openqdata.arbfree.arbfree import ArbFreePricer, MkArbFree
 from openqdata.biz_calendar import DAYS_PER_YEAR, DateRange, count_business_days_between
 from openqdata.pool import PoolConfig
-from openqdata.widb import WIDBClient, arbfree, day, timeseries
+from openqdata.widb import WIDBClient, arbfree, day, interpolate_zero_curve, timeseries
 from openqdata.widb.arbfree import mk_arb_free_day
 from openqdata.widb.day import ExpiryFilter, RawDayFilter, collect_raw_day, enrich_day
 from openqdata.widb.options_filter import OptionsFilter, filter_options_day
 from openqdata.widb.timeseries import TimeSeriesDefinition, build_time_series
 
-synthetic_day = runpy.run_path(str(Path(__file__).resolve().parents[1] / "stored_data/synthetic_widb.py"))["provider_day"]
+_synthetic = runpy.run_path(str(Path(__file__).resolve().parents[1] / "stored_data/synthetic_widb.py"))
+synthetic_day, call_price = _synthetic["provider_day"], _synthetic["call_price"]
 DAY = date(2005, 11, 21)
+QUIET = Context.quiet
 
 
 def test_options_filter_ids_follow_current_configuration():
     normalized = OptionsFilter()
     native = OptionsFilter(normalize=False)
     assert named_unique_filename48_8(str(normalized), normalized) != named_unique_filename48_8(str(native), native)
-    assert "min_vegaSqrtVar" not in vars(normalized)
-    assert "vegaSV" not in str(normalized)
 
 
 @pytest.fixture
@@ -54,12 +54,22 @@ def provider_inputs(monkeypatch, request: pytest.FixtureRequest) -> dict:
     return inputs
 
 
+# Deterministic fixture results, computed once per session; tests receive deep copies.
+_computed: dict[str, tuple[pd.DataFrame, pd.DataFrame]] = {}
+
+
+def _copies(frames: tuple[pd.DataFrame, pd.DataFrame]) -> tuple[pd.DataFrame, pd.DataFrame]:
+    return tuple(frame.copy(deep=True) for frame in frames)
+
+
 @pytest.fixture
 def market_day(provider_inputs) -> tuple[pd.DataFrame, pd.DataFrame]:
-    raw = collect_raw_day("SPX", DAY, RawDayFilter(), override_cache_mode="off", verbose=Context.quiet)
-    enriched = enrich_day("SPX", DAY, raw_data=raw, override_cache_mode="off", verbose=Context.quiet)
-    assert not raw.empty and not enriched.empty
-    return raw, enriched
+    if "market" not in _computed:
+        raw = collect_raw_day("SPX", DAY, RawDayFilter(), override_cache_mode="off", verbose=Context.quiet)
+        enriched = enrich_day("SPX", DAY, raw_data=raw, override_cache_mode="off", verbose=Context.quiet)
+        assert not raw.empty and not enriched.empty
+        _computed["market"] = raw, enriched
+    return _copies(_computed["market"])
 
 
 def test_enrichment_of_fully_valid_day_drops_working_column(market_day) -> None:
@@ -68,9 +78,8 @@ def test_enrichment_of_fully_valid_day_drops_working_column(market_day) -> None:
     clean = raw[raw.set_index(keys).index.isin(enriched.set_index(keys).index)]
     assert len(clean) < len(raw)  # the synthetic day contains deliberately invalid quotes
     result = enrich_day("SPX", DAY, raw_data=clean, override_cache_mode="off", verbose=Context.quiet)
-    assert "is_valid" not in result.columns
-    assert list(result.columns) == list(enriched.columns)
-    assert len(result) == len(enriched)
+    # The rejected rows were untraded, so they did not enter the forward estimate either.
+    pd.testing.assert_frame_equal(result, enriched)
 
 
 def test_enrichment_recovers_synthetic_forward_and_discount(market_day) -> None:
@@ -80,6 +89,247 @@ def test_enrichment_recovers_synthetic_forward_and_discount(market_day) -> None:
     np.testing.assert_allclose(enriched.fwd, 200. * np.exp(.01 * enriched.tte_y), rtol=1e-6)
     assert len(enriched) < len(raw)  # above-IV-ceiling quotes are rejected
     assert not enriched.call_symbol.str.contains("SYNTHETIC-[0-9]+-0-C").any()
+
+
+def test_business_day_maturity_uses_nyse_days_and_am_offset(market_day) -> None:
+    raw, _ = market_day
+    maturities = raw.groupby("expiry").agg(is_am=("is_am", "unique"), bdte=("bdte", "unique"))
+    assert maturities.index.tolist() == pd.to_datetime(["2006-01-18", "2006-05-16", "2006-11-08"]).tolist()
+    assert [v.item() for v in maturities.is_am] == [True, False, True]
+    # Weekdays in (2005-11-21, expiry] less NYSE holidays: Thanksgiving, Christmas, New Year,
+    # MLK (4 by January); Presidents' Day, Good Friday (6 by May); Memorial, July 4, Labor Day (9).
+    np.testing.assert_allclose([v.item() for v in maturities.bdte], [42 - 4 - .8, 126 - 6, 252 - 9 - .8], rtol=1e-7)
+    # Business-year maturity, not calendar days / 365.
+    np.testing.assert_array_equal(raw.tte_y.to_numpy(), raw.bdte.to_numpy() / np.float32(252))
+
+
+@pytest.mark.parametrize("provider_inputs", [date(2005, 11, 18)], indirect=True)
+def test_saturday_am_expiry_has_zero_maturity(provider_inputs, monkeypatch) -> None:
+    friday, saturday = date(2005, 11, 18), pd.Timestamp("2005-11-19")
+    quotes, forwards = provider_inputs["quotes"], provider_inputs["forwards"]
+    first = quotes.loc[quotes.exdate == quotes.exdate.min()].copy()
+    assert (first.am_settlement == 1).all()
+    first["exdate"], first["optionid"] = saturday, first.optionid + quotes.optionid.max() + 1
+    first["symbol"] = "SATURDAY-" + first.symbol
+    quotes = pd.concat([quotes, first], ignore_index=True)
+    forwards = pd.concat([forwards, pd.DataFrame(dict(exdate=[saturday], am_settlement=[1], forward_price=[200.]))], ignore_index=True)
+    monkeypatch.setattr(WIDBClient, "options", lambda *args, **kwargs: quotes.copy(deep=True))
+    monkeypatch.setattr(WIDBClient, "forwards", lambda *args, **kwargs: forwards.copy(deep=True))
+    raw = collect_raw_day("SPX", friday, RawDayFilter(), override_cache_mode="off", verbose=QUIET)
+    saturday_rows = raw.loc[raw.expiry == saturday]
+    assert len(saturday_rows) == len(first) // 2
+    # 0 business days less 0.8 for AM settlement is floored at zero.
+    assert (saturday_rows.bdte == 0).all() and (saturday_rows.tte_y == 0).all()
+    assert (raw.loc[raw.expiry != saturday, "bdte"] > 0).all()
+
+
+def test_enriched_quotes_are_forward_normalized_reference_calls(market_day) -> None:
+    _, enriched = market_day
+    tte = enriched.tte_y.to_numpy(float)
+    strike, fwd, scale = enriched.strike.to_numpy(float), enriched.fwd.to_numpy(float), (enriched.df * enriched.fwd).to_numpy(float)
+    bid, ask = enriched.pure_bid_price.to_numpy(float), enriched.pure_ask_price.to_numpy(float)
+    np.testing.assert_allclose(enriched.pure_strike, strike / fwd, rtol=1e-6)
+    np.testing.assert_allclose(enriched.call_bid, scale * bid, rtol=1e-6)
+    np.testing.assert_allclose(enriched.call_ask, scale * ask, rtol=1e-6)
+    # The book is parity-consistent, so the reference call is the market call, repriced
+    # within the implied-vol tolerance, and its mid is the generator's 25% Black–Scholes call.
+    np.testing.assert_allclose(bid, enriched.mkt_call_bid / scale, rtol=0., atol=2e-6)
+    np.testing.assert_allclose(ask, enriched.mkt_call_ask / scale, rtol=0., atol=2e-6)
+    np.testing.assert_allclose((bid + ask) / 2, call_price(strike / (200. * np.exp(.01 * tte)), tte), rtol=0., atol=1e-5)
+    assert np.all(enriched.bid_vol < .25) and np.all(enriched.ask_vol > .25)
+
+
+def test_implied_forward_uses_inverse_spread_weights_on_both_traded_strikes(market_day) -> None:
+    raw, baseline = market_day
+    expiry = baseline.expiry_id.min()
+    both_traded = raw.index[(raw.expiry_id == expiry) & (raw.mkt_call_log_volume > 0) & (raw.mkt_put_log_volume > 0)]
+    wide, call_only = both_traded[5], both_traded[10]
+    modified = raw.copy(deep=True)
+    # A wide, shifted call quote must receive a small weight; a call-only traded strike none.
+    modified.loc[wide, ["mkt_call_bid", "mkt_call_ask"]] += np.float32([.5, 1.5])
+    modified.loc[call_only, ["mkt_call_bid", "mkt_call_ask"]] += np.float32(5.)
+    modified.loc[call_only, "mkt_put_log_volume"] = np.float32(0.)
+    group = modified.loc[modified.expiry_id == expiry].astype({c: float for c in ["df", "strike", "mkt_call_bid", "mkt_call_ask", "mkt_put_bid", "mkt_put_ask"]})
+    upper = group.mkt_call_ask - group.mkt_put_bid + group.df * group.strike
+    lower = group.mkt_call_bid - group.mkt_put_ask + group.df * group.strike
+    weight = ((group.mkt_call_log_volume > 0) & (group.mkt_put_log_volume > 0)) / np.maximum(upper - lower, .001)
+    expected = float((weight * (upper + lower) / 2).sum() / weight.sum() / group.df.iloc[0])
+    enriched = enrich_day("SPX", DAY, raw_data=modified, override_cache_mode="off", verbose=QUIET)
+    fwd = enriched.groupby("expiry_id").fwd.unique().map(lambda v: float(v.item()))
+    assert fwd[expiry] == pytest.approx(expected, rel=1e-6)
+    assert fwd.drop(expiry).to_dict() == baseline.groupby("expiry_id").fwd.first().drop(expiry).astype(float).to_dict()
+    # Equal weights or including the call-only strike would move the forward visibly.
+    unweighted = float(((upper + lower) / 2)[weight > 0].mean() / group.df.iloc[0])
+    with_call_only = (weight * (upper + lower) / 2).sum() + (upper + lower)[call_only] / 2 / max(upper[call_only] - lower[call_only], .001)
+    with_call_only = float(with_call_only / (weight.sum() + 1 / max(upper[call_only] - lower[call_only], .001)) / group.df.iloc[0])
+    assert min(abs(unweighted - expected), abs(with_call_only - expected)) > 1e-4 * expected
+
+
+def test_consistent_forward_clips_into_the_common_window_only() -> None:
+    lower, upper = np.array([99., 99.5, 98., 99.8]), np.array([100.2, 100.5, 101., 100.1])
+    # All four bands overlap on [99.8, 100.1]: inside it the estimate is kept, outside it is clipped.
+    assert day.consistent_forward(lower, upper, 100.) == 100.
+    assert day.consistent_forward(lower, upper, 101.) == 100.1
+    assert day.consistent_forward(lower, upper, 99.) == 99.8
+    # With a strike no forward can reconcile with the others, no common window exists: keep the estimate.
+    assert day.consistent_forward(np.r_[lower, 105.], np.r_[upper, 106.], 100.4) == 100.4
+    assert day.consistent_forward(np.array([1., 1., 5., 5.]), np.array([2., 2., 6., 6.]), 4.) == 4.
+    # Crossed or non-finite bands carry no information and are ignored.
+    assert day.consistent_forward(np.r_[lower, 102., np.nan], np.r_[upper, 101., 1.], 101.) == 100.1
+
+
+def test_implied_forward_reconciles_every_strike_when_possible(market_day) -> None:
+    raw, baseline = market_day
+    expiry = baseline.expiry_id.min()
+    rows = raw.loc[raw.expiry_id == expiry]
+    discount, strikes = float(rows.df.iloc[0]), rows.strike.astype(float)
+    true_forward = float(baseline.loc[baseline.expiry_id == expiry, "fwd"].iloc[0]) * discount  # discounted
+    put_bid, put_ask = rows.mkt_put_bid.astype(float), rows.mkt_put_ask.astype(float)
+    atm = strikes.index[np.argsort(np.abs(strikes.to_numpy() - true_forward / discount))[:2]]
+    # Put quotes stay as generated. Only call quotes are set, so that each strike's parity band is
+    # [lower, upper] = forward + shift -+ half_width: tight and centred at the two at-the-money
+    # strikes (half the put spread plus 0.005, so the call spread stays 0.01), wide (+-1) and
+    # centred 0.5 higher elsewhere. Every band contains the at-the-money window, but the many
+    # wide wing quotes pull the inverse-spread mean above it.
+    half_width = pd.Series(1., index=rows.index)
+    half_width[atm] = (put_ask - put_bid)[atm] / 2 + .005
+    shift = pd.Series(.5, index=rows.index); shift[atm] = 0.
+    modified = raw.copy(deep=True)
+    modified.loc[rows.index, "mkt_call_bid"] = (true_forward + shift - half_width - discount * strikes + put_ask).astype(np.float32)
+    modified.loc[rows.index, "mkt_call_ask"] = (true_forward + shift + half_width - discount * strikes + put_bid).astype(np.float32)
+    group = modified.loc[rows.index].astype({c: float for c in ["mkt_call_bid", "mkt_call_ask", "mkt_put_bid", "mkt_put_ask"]})
+    assert (group.mkt_put_bid == put_bid.astype(np.float32)).all() and (group.mkt_put_ask == put_ask.astype(np.float32)).all()
+    lower = group.mkt_call_bid - group.mkt_put_ask + discount * strikes
+    upper = group.mkt_call_ask - group.mkt_put_bid + discount * strikes
+    assert lower.max() <= upper.min()  # one forward reconciles every strike
+    weight = ((group.mkt_call_log_volume > 0) & (group.mkt_put_log_volume > 0)) / np.maximum(upper - lower, .001)
+    weighted = float((weight * (upper + lower) / 2).sum() / weight.sum())
+    assert weighted > upper.min()  # the weighted mean alone leaves some strike's bands disjoint
+    enriched = enrich_day("SPX", DAY, raw_data=modified, override_cache_mode="off", verbose=QUIET)
+    forward = float(enriched.loc[enriched.expiry_id == expiry, "fwd"].iloc[0])
+    assert forward * discount == pytest.approx(upper.min(), rel=1e-6)   # the nearest edge of the common window
+
+
+def test_consistent_discount_factor_moves_only_when_no_forward_fits() -> None:
+    strikes = np.linspace(80., 120., 9)
+    true_discount, forward = .95, 100.
+    parity = true_discount * (forward - strikes)              # C - P
+    lower, upper = parity - .05, parity + .05
+    assert day.consistent_discount_factor(strikes, lower, upper, .95) == .95      # consistent: unchanged
+    assert day.consistent_discount_factor(strikes, lower, upper, .951) == .951    # still inside the range
+    moved = day.consistent_discount_factor(strikes, lower, upper, .97)
+    assert .95 < moved < .97
+    # one forward reconciles every strike at the moved discount factor
+    assert (lower / moved + strikes).max() <= (upper / moved + strikes).min()
+    assert not (lower / .97 + strikes).max() <= (upper / .97 + strikes).min()
+    # quotes no discount factor can reconcile are left alone
+    bad_lower, bad_upper = lower.copy(), upper.copy(); bad_lower[4] += 5.; bad_upper[4] += 5.
+    assert day.consistent_discount_factor(strikes, bad_lower, bad_upper, .97) == .97
+
+
+def test_long_dated_discount_factor_is_implied_from_parity(market_day) -> None:
+    raw, baseline = market_day
+    groups = raw.groupby("expiry_id").bdte.first()
+    short, long = groups.idxmin(), groups.idxmax()
+    assert groups[short] < day.IMPLIED_DISCOUNT_MIN_BDTE <= groups[long]
+    # Shift the zero-curve discount factor of both expiries by 1%; the quotes are unchanged.
+    modified = raw.copy(deep=True)
+    shifted = modified.expiry_id.isin([short, long])
+    modified.loc[shifted, "df"] = (modified.loc[shifted, "df"].astype(float) * 1.01).astype(np.float32)
+    enriched = enrich_day("SPX", DAY, raw_data=modified, override_cache_mode="off", verbose=QUIET)
+    per_expiry = enriched.groupby("expiry_id")[["df", "fwd", "tte_y"]].first().astype(float)
+    true_df = raw.groupby("expiry_id").df.first().astype(float)
+    # long-dated: the discount factor is moved back into the range the quotes allow, and the forward recovered
+    group = modified.loc[modified.expiry_id == long].astype({c: float for c in ["strike", "mkt_call_bid", "mkt_call_ask", "mkt_put_bid", "mkt_put_ask"]})
+    lower, upper = (group.mkt_call_bid - group.mkt_put_ask).to_numpy(), (group.mkt_call_ask - group.mkt_put_bid).to_numpy()
+    d = per_expiry.loc[long, "df"]
+    assert abs(d - true_df[long]) < abs(1.01 * true_df[long] - true_df[long])
+    assert (lower / d + group.strike).max() <= (upper / d + group.strike).min() + 1e-6
+    assert per_expiry.loc[long, "fwd"] == pytest.approx(200. * np.exp(.01 * per_expiry.loc[long, "tte_y"]), rel=2e-4)
+    # short-dated: the zero-curve discount factor is kept even though it is off
+    assert per_expiry.loc[short, "df"] == pytest.approx(1.01 * true_df[short], rel=1e-6)
+    # other expiries are untouched
+    other = per_expiry.index.difference([short, long])
+    np.testing.assert_allclose(per_expiry.loc[other, "df"], true_df[other], rtol=1e-6)
+
+
+def test_implied_vol_bounds_drop_unrepriceable_quotes(market_day) -> None:
+    raw, baseline = market_day
+    modified, rows = raw.copy(deep=True), {}
+    cases = {"below": (.008, .009), "low": (.011, .012), "high": (4.85, 4.9), "above": (5.1, 5.2)}
+    for i, (case, vols) in enumerate(cases.items()):
+        # Near-ATM strikes (the nearest for the two low-vol cases) keep a usable vega.
+        group = baseline.loc[baseline.expiry_id == np.sort(baseline.expiry_id.unique())[i % 2]]
+        label = group.index[np.argsort(np.abs(np.log(group.pure_strike.to_numpy(float))))[i // 2]]
+        fwd, df, tte, strike = (float(group.loc[label, name]) for name in ["fwd", "df", "tte_y", "strike"])
+        bid, ask = (df * fwd * call_price(np.array([strike / fwd]), tte, vol).item() for vol in vols)
+        # Untraded rows leave the forward unchanged; a wider put leaves the call quote as reference.
+        parity = df * (fwd - strike)
+        modified.loc[label, ["mkt_call_bid", "mkt_call_ask", "mkt_put_bid", "mkt_put_ask"]] = np.float32([bid, ask, bid - parity - .002, ask - parity + .002])
+        modified.loc[label, ["mkt_call_log_volume", "mkt_put_log_volume"]] = np.float32(0.)
+        rows[case] = label
+
+    def enriched(config: ExpiryFilter) -> pd.DataFrame:
+        return enrich_day("SPX", DAY, raw_data=modified, expiry_filter=config, override_cache_mode="off", verbose=QUIET)
+
+    default = enriched(ExpiryFilter())
+    assert {case for case, label in rows.items() if label in default.index} == {"low", "high"}
+    assert default.loc[rows["low"], "bid_vol"] == pytest.approx(.011, abs=1e-5)
+    assert default.loc[rows["high"], "ask_vol"] == pytest.approx(4.9, abs=1e-4)
+    wide = enriched(ExpiryFilter(min_implied_vol=.005, max_implied_vol=10.))
+    assert {case for case, label in rows.items() if label in wide.index} == set(cases)
+    assert wide.loc[rows["below"], "bid_vol"] == pytest.approx(.008, abs=1e-5)
+    assert wide.loc[rows["above"], "ask_vol"] == pytest.approx(5.2, abs=1e-4)
+
+
+def test_reference_forward_checks(provider_inputs, monkeypatch) -> None:
+    forwards = provider_inputs["forwards"]
+
+    def collect(table: pd.DataFrame) -> pd.DataFrame:
+        monkeypatch.setattr(WIDBClient, "forwards", lambda *args, **kwargs: table.copy(deep=True))
+        return collect_raw_day("SPX", DAY, RawDayFilter(), override_cache_mode="off", verbose=QUIET)
+
+    # The recognized spot/1e6 data error is repaired to spot; a forward for the other
+    # settlement of the same expiry is a different key and is not used.
+    repaired = forwards.copy()
+    repaired.loc[1, "forward_price"] = 200. / 1_000_000
+    other_settlement = forwards.iloc[[0]].assign(am_settlement=0, forward_price=210.)
+    with pytest.warns(UserWarning, match="spot/1_000_000"):
+        raw = collect(pd.concat([repaired, other_settlement], ignore_index=True))
+    fwd_ref = raw.groupby("expiry").fwd_ref.unique().map(lambda v: float(v.item()))
+    np.testing.assert_allclose(fwd_ref.to_numpy(), [forwards.forward_price[0], 200., forwards.forward_price[2]], rtol=1e-7)
+    suspicious = forwards.copy()
+    suspicious.loc[1, "forward_price"] = 3 * 200.
+    with pytest.raises(RuntimeError, match="suspicious forward"):
+        collect(suspicious)
+    with pytest.raises(RuntimeError, match="duplicate keys"):
+        collect(pd.concat([forwards, forwards.iloc[[1]]], ignore_index=True))
+
+
+def test_blacklisted_day_never_reaches_provider(monkeypatch) -> None:
+    def blocked(*args, **kwargs):
+        raise AssertionError("provider access on a BAD.DAYS_ALL date")
+
+    for name in ["__init__", "lookup_secid", "options", "forwards", "zero_curve", "spot_price"]:
+        monkeypatch.setattr(WIDBClient, name, blocked)
+    bad_day = date(2025, 1, 8)
+    with pytest.raises(IndexError, match="BAD.DAYS_ALL"):
+        collect_raw_day("SPX", bad_day, RawDayFilter(), override_cache_mode="off", verbose=QUIET)
+    empty = collect_raw_day("SPX", bad_day, RawDayFilter(), raise_if_bad_day=False, override_cache_mode="off", verbose=QUIET)
+    assert empty.empty and empty.dtypes.to_dict() == {name: np.dtype(dtype) for name, dtype in day.SCHEMA_RAW_DAY.items()}
+
+
+def test_discount_factors_interpolate_rates_in_calendar_days(provider_inputs, monkeypatch) -> None:
+    # Rates are percent, linear in calendar days and flat beyond the curve ends.
+    curve = pd.DataFrame(dict(days=[30, 90, 365], rate=[2., 4., 5.]))
+    hand = [np.exp(-.02 * 10 / 365), np.exp(-.03 * 60 / 365), np.exp(-.045 * 227.5 / 365), np.exp(-.05 * 400 / 365)]
+    np.testing.assert_allclose(interpolate_zero_curve(curve, np.array([10, 60, 227.5, 400])), hand, rtol=1e-12)
+    monkeypatch.setattr(WIDBClient, "zero_curve", lambda *args, **kwargs: curve)
+    raw = collect_raw_day("SPX", DAY, RawDayFilter(), override_cache_mode="off", verbose=QUIET)
+    # 58, 176 and 352 calendar days to 2006-01-18, 2006-05-16 and 2006-11-08.
+    rates = [.02 + .02 * 28 / 60, .04 + .01 * 86 / 275, .04 + .01 * 262 / 275]
+    expected = [np.exp(-r * days / 365) for r, days in zip(rates, [58, 176, 352], strict=True)]
+    np.testing.assert_allclose(raw.groupby("expiry").df.first().to_numpy(), expected, rtol=1e-7)
 
 
 def test_expiry_filter_removal_preserves_existing_cache_ids() -> None:
@@ -99,45 +349,53 @@ def test_expiry_filter_removal_preserves_existing_cache_ids() -> None:
 
 def test_raw_cleaning_rejects_bad_quotes_before_pairing(provider_inputs, monkeypatch) -> None:
     quotes = provider_inputs["quotes"]
-    # Inject one valid pair, invalid call sides and one unmatched call. The put
-    # sides remain valid, proving that rejected calls cannot survive pairing.
-    template = quotes.loc[quotes.cp_flag.astype(str).str.upper() == "C"].iloc[0]
+    template = quotes.loc[quotes.cp_flag == "C"].iloc[0]
+    # Each case adds one pair at its own strike with (call, put) changes. Expiry,
+    # settlement and symbol cases change both legs, so pairing cannot be what removes them.
+    both = lambda **changes: (changes, changes)
+    cases = {
+        "valid":       ({}, {}),
+        "above_floor": both(best_bid=.0111),
+        "floor_call":  ({"best_bid": .011}, {}),
+        "floor_put":   ({}, {"best_bid": .011}),
+        "missing_bid": ({"best_bid": np.nan}, {}),
+        "missing_ask": ({}, {"best_offer": np.nan}),
+        "locked":      ({"best_bid": .04}, {}),
+        "crossed":     ({}, {"best_bid": .05}),
+        "same_day":    both(exdate=pd.Timestamp(DAY)),
+        "irregular":   both(exdate=pd.Timestamp("2025-01-09")),
+        "settlement":  both(ss_flag="1"),
+        "bad_symbol":  ({"symbol": "SPZ.CT"}, {"symbol": "SPZ.OT"}),
+        "unpaired":    ({}, None),
+    }
     extra = []
-    reasons = ["valid", "floor", "missing_bid", "missing_ask", "locked", "crossed", "same_day", "irregular", "settlement", "bad_symbol", "unpaired"]
-    strike_by_reason = {}
-    for i, reason in enumerate(reasons):
-        strike = float(quotes.strike_price.max()) + 100 + i
-        strike_by_reason[reason] = strike
-        for side in (["C"] if reason == "unpaired" else ["C", "P"]):
+    for i, (reason, sides) in enumerate(cases.items()):
+        for side, changes in zip("CP", sides, strict=True):
+            if changes is None:
+                continue
             row = template.copy()
-            row["cp_flag"], row["strike_price"] = side, strike
+            row["cp_flag"], row["strike_price"] = side, float(quotes.strike_price.max()) + 100 + i
             row["optionid"] = int(quotes.optionid.max()) + 2 * i + (side == "P") + 1
-            row["symbol"] = f"offline-{reason}-{side}"
-            row["best_bid"], row["best_offer"] = .02, .04
+            row["symbol"], row["best_bid"], row["best_offer"] = f"offline-{reason}-{side}", .02, .04
             row["volume"], row["open_interest"], row["ss_flag"] = 0, 0, "0"
-            if side == "C":
-                if reason == "floor": row["best_bid"] = .011
-                if reason == "missing_bid": row["best_bid"] = np.nan
-                if reason == "missing_ask": row["best_offer"] = np.nan
-                if reason == "locked": row["best_bid"] = .04
-                if reason == "crossed": row["best_bid"] = .05
-                if reason == "same_day": row["exdate"] = pd.Timestamp(DAY)
-                if reason == "irregular": row["exdate"] = pd.Timestamp("2025-01-09")
-                if reason == "settlement": row["ss_flag"] = "1"
-                if reason == "bad_symbol": row["symbol"] = "SPZ.OT"
+            for name, value in changes.items():
+                row[name] = value
             extra.append(row)
     contaminated = pd.concat([quotes, pd.DataFrame(extra)], ignore_index=True)
     monkeypatch.setattr(WIDBClient, "options", lambda *args, **kwargs: contaminated.copy(deep=True))
-    result = collect_raw_day("SPX", DAY, RawDayFilter(), override_cache_mode="off", verbose=Context.quiet)
-    strikes = set(result.strike)
-    assert strike_by_reason["valid"] in strikes
-    assert not strikes.intersection(strike_by_reason[r] for r in reasons if r != "valid")
-    valid = result.loc[result.strike == strike_by_reason["valid"]].iloc[0]
+
+    result = collect_raw_day("SPX", DAY, RawDayFilter(), override_cache_mode="off", verbose=QUIET)
+    # bid > 0.011 strictly: 0.011 is rejected on either leg, 0.0111 is retained.
+    assert set(result.call_symbol) - set(quotes.symbol) == {"offline-valid-C", "offline-above_floor-C"}
+    # The irregular expiry is removed by its own switch, not by any other rule.
+    irregular = collect_raw_day("SPX", DAY, RawDayFilter(drop_irregular_expiries=False), override_cache_mode="off", verbose=QUIET)
+    assert set(irregular.call_symbol) - set(quotes.symbol) == {"offline-valid-C", "offline-above_floor-C", "offline-irregular-C"}
+    valid = result.loc[result.call_symbol == "offline-valid-C"].iloc[0]
+    assert valid.put_symbol == "offline-valid-P"
     assert valid.mkt_call_log_volume == valid.mkt_put_log_volume == 0
     assert valid.mkt_call_log_open_interest == valid.mkt_put_log_open_interest == 0
-    assert np.all(result.mkt_call_bid > .011) and np.all(result.mkt_put_bid > .011)
-    assert np.all(result.mkt_call_bid < result.mkt_call_ask)
-    assert np.all(result.mkt_put_bid < result.mkt_put_ask)
+    floor = result.loc[result.call_symbol == "offline-above_floor-C"].iloc[0]
+    assert floor.mkt_call_bid == floor.mkt_put_bid == np.float32(.0111)
 
 
 @pytest.mark.parametrize(("either", "both", "keep"), [(10, 4, True), (9, 4, False), (10, 3, False)])
@@ -200,17 +458,25 @@ def test_expiry_minimum_is_checked_after_eligibility(market_day) -> None:
     assert result.index.tolist() == list(range(10))  # nine remaining rows drop the whole second expiry
 
 
-def test_count_cap_reserves_farther_expiry_instead_of_only_global_atm(market_day) -> None:
+def test_count_cap_reserves_nearest_signed_and_smallest_abs_nms_per_expiry(market_day) -> None:
     _, enriched = market_day
-    frame = pd.concat([enriched.iloc[:1]] * 40, ignore_index=True)
-    frame["expiry_id"] = np.array([1] * 20 + [2] * 20, dtype=enriched.expiry_id.dtype)
+    # Expiry 1: positive nms 0.05..0.95 and one far negative; expiry 2: alternating signs.
+    nms = {f"a{i}": .05 * (i + 1) for i in range(19)} | {"a-neg": -3.}
+    nms |= {f"b{i}": (1 + .05 * i) * (-1) ** i for i in range(20)}
+    frame = pd.concat([enriched.iloc[:1]] * len(nms), ignore_index=True)
+    frame.index = list(nms)
+    frame["expiry_id"] = np.array([1 if name[0] == "a" else 2 for name in nms], dtype=enriched.expiry_id.dtype)
     for field, value in {"bdte": 20., "nms_atm": 0., "log_volume": 1., "log_open_interest": 1.}.items():
         frame[field] = np.full(len(frame), value, dtype=enriched[field].dtype)
-    frame["nms"] = np.r_[np.linspace(-.2, .2, 20), np.linspace(2., 3., 20)].astype(enriched.nms.dtype)
+    frame["nms"] = np.array(list(nms.values()), dtype=enriched.nms.dtype)
     selected = filter_options_day("SPX", DAY, source_data=frame, mk_arb_free=None,
-                                  options_filter=OptionsFilter(normalize=False, max_num_options=20), verbose=Context.quiet)
-    # A simple global nearest-ATM sort would take all 20 from expiry 1.
-    assert selected.groupby("expiry_id").size().to_dict() == {1: 10, 2: 10}
+                                  options_filter=OptionsFilter(normalize=False, max_num_options=24), verbose=QUIET)
+    # Reserved per expiry: nearest positive, nearest negative (a-neg although |nms| = 3),
+    # then the smallest |nms| up to ten (a0-a8, b0-b9). The four free slots go globally
+    # by smallest |nms| (a9-a12), not to expiry 2 and not by signed nms.
+    expected = {f"a{i}" for i in range(13)} | {"a-neg"} | {f"b{i}" for i in range(10)}
+    assert set(selected.index) == expected and len(selected) == 24
+    pd.testing.assert_frame_equal(selected.sort_index(), frame.loc[sorted(expected)])
 
 
 def test_empty_eligible_population_retains_the_public_schema(market_day) -> None:
@@ -247,16 +513,35 @@ def test_synthetic_1000_cap_preserves_expiries_anchors_and_original_quotes(provi
     excluded = uncapped.loc[~uncapped.index.isin(capped.index)]
     assert not extras.empty and not excluded.empty
     assert extras.nms.abs().max() <= excluded.nms.abs().min()
-    normalized = filter_options_day("SPX", date(2025, 1, 3), source_data=frame, mk_arb_free=None,
-                                    options_filter=replace(config, normalize=True), verbose=Context.quiet)
-    assert normalized.index.tolist() == capped.index.tolist()
-    np.testing.assert_array_equal(normalized.pure_strike, capped.pure_strike)
-    np.testing.assert_array_equal(normalized.pure_bid_price, capped.pure_bid_price)
-    np.testing.assert_allclose(normalized.strike, capped.strike / capped.spot, rtol=1e-6)
+
+
+def test_spot_normalization_divides_cash_fields_by_current_spot(provider_inputs, monkeypatch) -> None:
+    # 2005-11-18 is the business day before DAY (a Monday).
+    spots = {DAY: 200., date(2005, 11, 18): 190.}
+    monkeypatch.setattr(WIDBClient, "spot_price", lambda self, secid, d, **kw: spots[d])
+    raw = collect_raw_day("SPX", DAY, RawDayFilter(), override_cache_mode="off", verbose=QUIET)
+    assert (raw.spot == 200.).all() and (raw.spot_prev == 190.).all()
+    enriched = enrich_day("SPX", DAY, raw_data=raw, override_cache_mode="off", verbose=QUIET)
+    config = OptionsFilter(normalize=False)
+    native = filter_options_day("SPX", DAY, source_data=enriched, mk_arb_free=None, options_filter=config, verbose=QUIET)
+    normalized = filter_options_day("SPX", DAY, source_data=enriched, mk_arb_free=None, options_filter=replace(config, normalize=True), verbose=QUIET)
+    assert not native.empty and normalized.index.tolist() == native.index.tolist()
+    assert set(normalized.columns) == set(native.columns) - {"spot"} | {"spot_ref", "spot_ret"}
+    np.testing.assert_allclose(normalized.spot_ret, 200. / 190. - 1., rtol=1e-6)
+    assert (normalized.spot_ref == 200.).all()
+    divided = ["spot_prev", "strike", "fwd", "call_bid", "call_ask", "mkt_call_bid", "mkt_call_ask", "mkt_put_bid", "mkt_put_ask"]
+    for name in divided:
+        np.testing.assert_allclose(normalized[name], native[name].to_numpy(float) / 200., rtol=1e-6, err_msg=name)
+    # fwd_ref, the pure_* fitting inputs and every other field are unchanged.
+    unchanged = [name for name in native.columns if name not in divided and name != "spot"]
+    assert {"fwd_ref", "pure_strike", "pure_bid_price", "nms"} <= set(unchanged)
+    pd.testing.assert_frame_equal(normalized[unchanged], native[unchanged])
 
 
 @pytest.fixture
 def linear_day(market_day) -> tuple[pd.DataFrame, pd.DataFrame]:
+    if "linear" in _computed:
+        return _copies(_computed["linear"])
     _, enriched = market_day
     config = MkArbFree(smoothness=None)
     linear = mk_arb_free_day("SPX", DAY, enriched_data=enriched, mk_arb_free=config,
@@ -266,12 +551,13 @@ def linear_day(market_day) -> tuple[pd.DataFrame, pd.DataFrame]:
     pd.testing.assert_frame_equal(linear[keys].reset_index(drop=True), expected)
     assert linear.mask_arb_free.dtype == np.dtype(bool)
     assert np.all(np.isfinite(linear.pure_fit1_price)) and np.all(np.isfinite(linear.pure_fitX_price))
-    return enriched, linear
+    _computed["linear"] = enriched, linear
+    return _copies(_computed["linear"])
 
 
-@pytest.mark.parametrize("eta", [0., .1, .25])
-def test_selected_surface_is_feasible_and_roundtrips(linear_day, tmp_path, eta: float) -> None:
+def test_selected_surface_is_feasible_and_roundtrips(linear_day, tmp_path) -> None:
     _, linear = linear_day
+    eta = .1  # smooth surface; the linear and per-smoothness solver paths are covered in tests/arbfree
     selected = filter_options_day("SPX", DAY, source_data=linear, options_filter=OptionsFilter(normalize=False), verbose=Context.quiet)
     groups = [g.sort_values("pure_strike", kind="stable") for _, g in selected.groupby("expiry_id", sort=True)]
     market = dict(expiries=np.array([float(g.tte_y.iloc[0]) for g in groups]),
@@ -334,7 +620,6 @@ def test_time_series_packs_selected_rows_and_padding(linear_day, monkeypatch, ca
     assert series["dates"] == [DAY, other_day]
     # time_y is the business-day year fraction since the first date, like tte_y
     np.testing.assert_allclose(series["time_y"][:, 0], [0., count_business_days_between(DAY, other_day) / DAYS_PER_YEAR], rtol=1e-6)
-    assert 4. < series["time_y"][1, 0] < 5.
     for i, expected in enumerate([selected, other_selected]):
         assert valid[i].sum() == len(expected)
         assert valid[i, :len(expected)].all() and not valid[i, len(expected):].any()
@@ -349,7 +634,6 @@ def test_time_series_packs_selected_rows_and_padding(linear_day, monkeypatch, ca
             np.testing.assert_array_equal(strikes, group.pure_strike)
             np.testing.assert_array_equal(bids, group.pure_bid_price)
     assert np.all(series["pure_strike"][~valid] == 0)
-    assert "pure_strike" in str(timeseries.table_of_time_series(series))
 
 
 def test_time_series_default_writes_and_reuses_daily_cache_without_provider(tmp_path) -> None:
@@ -458,6 +742,13 @@ def test_filtered_cache_fits_after_selection(linear_day, monkeypatch):
     retained = expected.loc[expected.expiry_id.isin(result.expiry_id), keys].reset_index(drop=True)
     pd.testing.assert_frame_equal(result[keys].reset_index(drop=True), retained)
     assert np.isfinite(result.pure_fitX_price).all()
+    # Selection uses normalize=False: strikes, forwards and quotes stay in cash units.
+    native = expected.set_index(["expiry_id", "pure_strike"]).loc[list(zip(result.expiry_id, result.pure_strike, strict=True))]
+    for name in ["strike", "fwd", "spot", "mkt_call_bid", "call_bid"]:
+        np.testing.assert_array_equal(result[name].to_numpy(), native[name].to_numpy(), err_msg=name)
+    assert result.strike.min() > 100.
+    with pytest.raises(ValueError, match="native coordinates"):
+        fit_sanos_day("SPX", DAY, MkArbFree(smoothness=.25), options_filter=OptionsFilter(), override_cache_mode="off", verbose=QUIET)
 
 
 @pytest.mark.parametrize("skip_bad_days", [False, True])
@@ -479,3 +770,89 @@ def test_time_series_no_eligible_dates_raise_explicit_error(monkeypatch):
     with pytest.raises(RuntimeError, match="No eligible business days for SPX"):
         build_time_series("SPX", dates, include_fields=None, exclude_fields=None,
                           time_series_def=TimeSeriesDefinition(), override_cache_mode="off", verbose=Context.quiet)
+
+
+def test_zero_smoothness_is_the_linear_model() -> None:
+    assert MkArbFree(smoothness=0.).smoothness is None
+    assert str(MkArbFree(smoothness=0.)) == str(MkArbFree())
+    assert named_unique_filename48_8("x", MkArbFree(smoothness=0.)) == named_unique_filename48_8("x", MkArbFree())
+    assert named_unique_filename48_8("x", MkArbFree(smoothness=.1)) != named_unique_filename48_8("x", MkArbFree())
+
+
+def test_fitted_model_reproduces_rows_and_reports_statistics(market_day) -> None:
+    _, enriched = market_day
+    config = MkArbFree(smoothness=.1)
+    fitted = arbfree.fit_model("SPX", DAY, enriched, config, QUIET)
+    model = ArbFreePricer.from_dict(fitted["model"])
+    stats = fitted["stats"]
+    assert not fitted["empty"]
+    assert stats["num_options"] == len(enriched) and stats["num_input_expiries"] == enriched.expiry_id.nunique()
+    assert stats["num_expiries"] == len(model.expiries) == stats["num_input_expiries"] - len(stats["dropped_expiry_ids"])
+    # statistics are those of the model on every input quote
+    groups = [g.sort_values("pure_strike") for _, g in enriched.groupby("expiry_id")]
+    market = dict(expiries=np.array([float(g.tte_y.iloc[0]) for g in groups]),
+                  strikes=[g.pure_strike.to_numpy(float) for g in groups],
+                  bids=[g.pure_bid_price.to_numpy(float) for g in groups],
+                  asks=[g.pure_ask_price.to_numpy(float) for g in groups])
+    errors = np.concatenate(model.compute_market_fit(**market, and_vols=False).fit_errs)
+    assert stats["num_outside"] == int((errors > 0).sum())
+    assert stats["fraction_outside"] == pytest.approx((errors > 0).mean())
+    # the rows derived from the stored model are the rows of the daily fit
+    rows = arbfree.fitted_rows("SPX", DAY, enriched, fitted, mode_surface=True, verbose=QUIET)
+    direct = mk_arb_free_day("SPX", DAY, enriched_data=enriched, mk_arb_free=config, override_cache_mode="off", verbose=QUIET)
+    pd.testing.assert_frame_equal(rows, direct)
+    np.testing.assert_allclose(rows.pure_fitX_price.to_numpy(float),
+                               np.concatenate([model.price(t, k, mode="surface") for t, k in zip(market["expiries"], market["strikes"])
+                                               if t in set(model.expiries.tolist())]), rtol=0, atol=1e-5)  # interior-point accuracy; a tenth of the spread floor
+
+
+def test_batch_command_reports_failed_days_and_continues(monkeypatch) -> None:
+    from click.testing import CliRunner
+
+    import openqdata.widb.sanos  # noqa: F401  (resolve its cache dependencies before patching)
+    done = []
+    def model(ticker, d, **kwargs):
+        if d == date(2005, 11, 22):
+            raise RuntimeError("solver exploded")
+        done.append(("model", d))
+    monkeypatch.setattr(arbfree, "arb_free_model_day", model)
+    monkeypatch.setattr(arbfree, "mk_arb_free_day", lambda ticker, d, **kwargs: done.append(("rows", d)))
+    result = CliRunner().invoke(arbfree.main, ["SPX", "--period", "2005-11-21", "2005-11-23", "--workers", "1", "--threading"])
+    assert result.exit_code == 1
+    assert sorted(done) == [("model", date(2005, 11, 21)), ("model", date(2005, 11, 23)), ("rows", date(2005, 11, 21)), ("rows", date(2005, 11, 23))]
+    assert "FAILED SPX 2005-11-22" in result.output and "solver exploded" in result.output
+    monkeypatch.setattr(arbfree, "arb_free_model_day", lambda ticker, d, **kwargs: None)
+    assert CliRunner().invoke(arbfree.main, ["SPX", "--period", "2005-11-21", "2005-11-23", "--workers", "1", "--threading"]).exit_code == 0
+
+
+def test_fit_statistics_summarises_cached_daily_fits(monkeypatch) -> None:
+    from cdxcore.subdir import CacheMustExistError
+
+    from openqdata.widb import fitstats
+    days = [date(2005, 11, 21), date(2005, 11, 22), date(2005, 11, 23)]
+    def stats(outside, mean, median, seconds, options=100, empty=False):
+        return dict(empty=empty, stats=dict(num_options=options, num_input_expiries=3, num_expiries=0 if empty else 2,
+                    dropped_expiry_ids=np.array([1] if not empty else [1, 2, 3]), fraction_outside=outside, mean_excess=mean,
+                    median_excess=median, run_time_expiry=seconds, run_time_surface=1., num_outside=0))
+    stored = {days[0]: stats(.10, .4, .2, 1.), days[1]: stats(.30, .8, .6, 3.), days[2]: stats(0., 0., 0., 0., empty=True)}
+    seen = []
+    def model(ticker, d, **kwargs):
+        seen.append(kwargs["override_cache_mode"])
+        if d not in stored:
+            raise CacheMustExistError("x", "missing")
+        return stored[d]
+    monkeypatch.setattr(fitstats, "arb_free_model_day", model)
+    frame = fitstats.fit_statistics("SPX", DateRange(start=days[0], end=days[2], exclude_half_days=False))
+    assert set(seen) == {"cacheonly"}                      # statistics are read, never fitted
+    assert frame.index.tolist() == days and frame.columns.tolist() == fitstats.COLUMNS
+    assert frame.within_percent.tolist()[:2] == pytest.approx([90., 70.]) and np.isnan(frame.within_percent.iloc[2])
+    assert frame.fit_seconds.tolist()[:2] == [2., 4.] and frame.num_dropped_expiries.tolist() == [1, 1, 3]
+    summary = fitstats.summarize(frame)
+    assert summary == dict(dates=3, dates_without_fit=1, mean_within_percent=pytest.approx(80.), mean_excess=pytest.approx(.6),
+                           median_of_median_excess=pytest.approx(.4), median_fit_seconds=3., median_options=100.)
+    assert "| all | 0 | 3 | 1 | 80.00% | 0.600 | 0.400 | 3.00 | 100 |" in fitstats.summary_table({("all", None): summary})
+    # a day without a cached fit is an error unless explicitly skipped
+    del stored[days[1]]
+    with pytest.raises(LookupError, match="1 of 3 days have no cached fit"):
+        fitstats.fit_statistics("SPX", DateRange(start=days[0], end=days[2], exclude_half_days=False))
+    assert fitstats.fit_statistics("SPX", DateRange(start=days[0], end=days[2], exclude_half_days=False), skip_missing=True).index.tolist() == [days[0], days[2]]

@@ -29,26 +29,23 @@ from __future__ import annotations
 
 import math
 import warnings as warnings
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 
 import cvxpy as cp
 import numpy as np
 from cdxcore.bs import bs
-from cdxcore.err import verify, verify_inp
+from cdxcore.err import verify_inp
 from cdxcore.pretty import PrettyObject
 from cdxcore.verbose import Context
 from cdxcore.version import version
-from cvxpy.error import SolverError
 
 from openqdata.arbfree import IMPOSE_FLOOR_ON_DENSITY
 from openqdata.arbfree.sanos_tools import (
     SanosLPSolver,
     _compute_market_fit,
-    repair_density_nonnegative,
     warn_and_fix_density,
 )
 from openqdata.biz_calendar import DAYS_PER_YEAR, ONE_MINUTE
-from openqdata.utils.backbone import BackboneNumpy
 
 
 @version("0.81")
@@ -464,6 +461,9 @@ class MkArbFree:
     _eps_no_arb           : float = 0.01 #: % half spread to tighten fit.
 
     def __post_init__(self):
+        if self.smoothness is not None and self.smoothness == 0.:
+            # zero smoothness is the linear model; one representation gives one cache key
+            object.__setattr__(self, "smoothness", None)
         verify_inp( self.no_arb_mode in ["expiry", "surface"], lambda : f"'no_arb_mode' must be one of 'expiry' or 'surface', but found '{self.no_arb_mode}'" ) 
         verify_inp( self.min_strikes_per_expiry >= 3, lambda : f"'min_strikes_per_expiry' must be at least 3, but found {self.min_strikes_per_expiry}" )
         verify_inp( self.min_dC_eps > 0., lambda : f"'min_dC_eps' must be positive, but found {self.min_dC_eps}" )
@@ -996,8 +996,12 @@ class MkArbFree:
                 xdensities.append(q_t)
                 CXs.append(CX)
 
+            # A smooth surface couples every strike of every expiry. The simplex method rarely finishes such a
+            # problem within the time limit, so it goes to the interior-point solver directly.
+            smooth = not (force_linear or self.smoothness is None)
             success, status, fell_back = SanosLPSolver(timeout_seconds=self.timeout_seconds,
-                                                       _debug_verbose_cvxpy=self._debug_verbose_cvxpy)( 
+                                                       algorithm="clarabel" if smooth else "simplex",
+                                                       _debug_verbose_cvxpy=self._debug_verbose_cvxpy)(
                                                            objective=objective,
                                                            variables=variables, 
                                                            constraints=constraints, 
@@ -1013,6 +1017,10 @@ class MkArbFree:
                     raise RuntimeError(f"{message()}Cannot find no-arbitrage surface mids: problem infeasible??")
                 if status in ["unbounded", "unbounded_inaccurate", "infeasible_or_unbounded"]:
                     raise RuntimeError(f"{message()}Cannot find no-arbitrage surface mids: problem unbounded? This should not happen. Please contact the authors with an example.")
+                if hard_fit:
+                    # the hard bid/ask fit is an optional refinement: on a time limit or numerical
+                    # trouble the caller keeps its soft fit
+                    return None
                 if status == "user_limit":
                     raise RuntimeError(f"{message()}Cannot find no-arbitrage surface mids: reached timeout {self.timeout_seconds} and/or iteration limit.")
                 raise RuntimeError(f"{message()}Cannot find no-arbitrage surface mids: solver returned status '{status}'.")

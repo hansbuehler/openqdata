@@ -1,7 +1,5 @@
 from types import SimpleNamespace
 
-import pandas as pd
-import pytest
 from sqlalchemy import create_engine, text
 
 import openqdata.widb.connection as transport

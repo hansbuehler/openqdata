@@ -30,6 +30,6 @@ which is described `here <https://joblib.readthedocs.io/en/latest/generated/jobl
 from __future__ import annotations
 
 from cdxcore.jcpool import JCPool
-from cdxcore.jcpool import JCPoolConfig as PoolConfig
+from cdxcore.jcpool import JCPoolConfig as PoolConfig  # noqa: F401  (public re-export)
 
 JCPool.DEFAULT_MEM_LEAK_ENFORCE = False

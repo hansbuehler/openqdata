@@ -8,20 +8,18 @@ the specified configuration, and optionally making the data arbitrage-free using
 """
 from __future__ import annotations
 
-import datetime as dt
 import math as math
 import warnings as warnings
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Mapping
 
 import numpy as np
-import pandas as pd
-from cdxcore.err import verify, verify_inp
+from cdxcore.err import verify_inp
 from cdxcore.jcpool import JCPool
 from cdxcore.pretty import PrettyObject
 from cdxcore.subdir import CacheMode, CacheMustExistError
 from cdxcore.uniquehash import named_unique_filename48_8
-from cdxcore.util import fmt_big_byte_number, fmt_date, fmt_dict, fmt_list
+from cdxcore.util import fmt_big_byte_number, fmt_date, fmt_list
 from cdxcore.verbose import Context
 from cdxcore.version import version
 from prettytable import PrettyTable
@@ -35,7 +33,6 @@ from openqdata.widb.day import (
     RawDayFilter,
     SubDir,
     WIDBClient,
-    enrich_day,
 )
 from openqdata.widb.options_filter import (
     SCHEMA_OPTION_DAY,
@@ -43,7 +40,6 @@ from openqdata.widb.options_filter import (
     OptionsFilter,
     _filter_options_day_num_options,
     filter_options_day,
-    mk_arb_free_day,
 )
 
 _processing_timeseries = WIDBClient.locations.processed("timeseries",fmt=SubDir.PANDAS_PARQUET)

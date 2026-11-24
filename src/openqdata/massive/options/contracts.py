@@ -18,24 +18,20 @@ from dataclasses import dataclass
 from datetime import date, datetime
 
 import polars as pl
-from cdxcore.err import verify
 from cdxcore.jcpool import JCPool
 from cdxcore.pretty import PrettyObject
 from cdxcore.uniquehash import named_unique_filename48_8
 from cdxcore.util import TrackTime, fmt_date, fmt_digits, fmt_list
 from cdxcore.verbose import Context
 from cdxcore.version import version
-from prettytable import PrettyTable
 
 from openqdata.biz_calendar import (
     DAYS_PER_YEAR,
     NMS,
     NMS5,
-    TZ_NY,
     DateRange,
     add_business_days,
     count_business_days_between,
-    get_business_days,
 )
 from openqdata.massive import MassiveClient, SubDir
 from openqdata.pool import PoolConfig
@@ -124,7 +120,7 @@ class ContractsFilter:
 # -----------------------------
 
 @_cache(fmt=SubDir.POLARS_PARQUET).cache(
-    "0.25",
+    "0.26",
     dependencies=[
         MassiveClient.list_all_contracts_expiring_after_day,
         MassiveClient.fetch_day_summary,
@@ -383,8 +379,7 @@ def filter_contracts(
         if tme.interval_test(1):
             verbose.report( 1, lambda: f"\rFiltering {len(used_ticker_data) + 1}/{len(all_contracts)} contracts: {int((len(used_ticker_data) + 1) * 100 // len(all_contracts))}%: {opt_ticker}...", end="" )
         used_ticker_data.append(opt_data)
-    if len(used_ticker_data) == 0:
-        return None
+    # With no contract left after the static filters, every contract is still returned with its reject code.
 
     expted_schema = {'opt_ticker':pl.String,
                      'reject_code':pl.Int8,
@@ -422,7 +417,7 @@ def filter_contracts(
     
 
     timestr = ""
-    for topic, tinfo in timing.items():
+    for topic, tinfo in (timing.items() if timing is not None else []):
         timestr += f"{topic}: {tinfo.average_lap_seconds:.2f}s, "
     timestr = timestr[:-2]
 
@@ -432,7 +427,7 @@ def filter_contracts(
         lambda: (
             f"\rFiltered {fmt_digits(len(all_contracts))} contacts for {underlying} on {fmt_date(d)}, "
             + f"yielding {fmt_digits(active.height)} active contracts. This took {tme}. "
-            + (f"Found {len(all_expiries)} expiries ranging from {all_expiries[0]} to {all_expiries[-1]}. " if len(all_expiries) > 0 else f"Found one expiry, {all_expiries[0]}. ")
+            + (f"Found {len(all_expiries)} expiries ranging from {min(all_expiries)} to {max(all_expiries)}. " if len(all_expiries) > 0 else "Found no expiries. ")
             + f"Timing: {timestr}."
         ),
         head=False,

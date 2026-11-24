@@ -4,8 +4,6 @@ Grid Sanos tridiagonal solver for SANOS-type transition operators, c.f. http://a
 
 from __future__ import annotations
 
-from cdxcore.err import verify_inp
-
 from openqdata.utils.backbone import Backbone, BackboneNumpy
 
 

@@ -7,16 +7,14 @@ from __future__ import annotations
 
 import math
 import warnings as warnings
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 
 import cvxpy as cp
 import numpy as np
 from cdxcore.bs import bs
-from cdxcore.err import verify, verify_inp
-from cdxcore.pretty import PrettyObject
+from cdxcore.err import verify_inp
 from cdxcore.verbose import Context
 from cdxcore.version import version
-from cvxpy.error import SolverError
 
 from openqdata.arbfree import IMPOSE_FLOOR_ON_DENSITY
 from openqdata.arbfree.sanos_tools import (
@@ -25,7 +23,6 @@ from openqdata.arbfree.sanos_tools import (
     warn_and_fix_density,
 )
 from openqdata.biz_calendar import DAYS_PER_YEAR, ONE_MINUTE
-from openqdata.utils.backbone import BackboneNumpy
 
 
 @version("0.41", dependencies=[SanosPricer])

@@ -40,7 +40,7 @@ def get_listing_date(ticker: str, client: MassiveClient | None = None) -> date:
     Returns
     -------
     date
-        The later of the Massive-reported list_date and any manual override.
+        The earlier of the Massive-reported list_date and any manual override (which corrects listing dates Massive reports too late).
     """
     client = MassiveClient() if client is None else client
     data = client.ticker_reference_data(ticker)

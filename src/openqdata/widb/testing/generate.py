@@ -2,7 +2,6 @@
 Generate WIDB test data
 """
 
-import os
 
 from cdxcore.verbose import Context
 

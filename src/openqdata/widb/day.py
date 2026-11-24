@@ -53,7 +53,7 @@ from __future__ import annotations
 import datetime as dt
 import math as math
 import warnings
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
@@ -65,11 +65,11 @@ from cdxcore.uniquehash import named_unique_filename48_8
 from cdxcore.util import fmt_date, fmt_list
 from cdxcore.verbose import Context
 from cdxcore.version import version
+from scipy.optimize import linprog
 
 from openqdata.biz_calendar import (
     AM_EXIRY_SUBTRACT,
     DAYS_PER_YEAR,
-    NMS,
     NMS5,
     DateRange,
     count_business_days_between,
@@ -80,7 +80,6 @@ from openqdata.pool import PoolConfig
 from openqdata.utils.pd import create_empty_df, restore_object_strings, verify_schema
 from openqdata.widb import WIDBClient, interpolate_zero_curve
 from openqdata.widb.bad import BAD
-from openqdata.widb.client import WIDBClient
 
 _processing = WIDBClient.locations.processed("day",fmt=SubDir.PANDAS_PARQUET)
 _IMPLIED_VOL_CALC_EPS = 1E-8
@@ -141,7 +140,7 @@ class RawDayFilter:
         return f"bid={self.min_bid:.3f}"
 
 @_processing(fmt=SubDir.PANDAS_PARQUET).cache(
-            "0.8",
+            "0.7",  # 0.8 only restored object string dtypes for pandas 3; enrich_day restores them on input
             dependencies=[interpolate_zero_curve, WIDBClient],
             uid=lambda ticker, d, raw_day_filter : f"raw/{named_unique_filename48_8(str(raw_day_filter),raw_day_filter)}/{ticker}/{fmt_date(d)}",
             exclude_args=['verbose','raise_if_bad_day'])
@@ -628,13 +627,74 @@ class ExpiryFilter:
         # Preserve the former normalize=False encoding for existing cache IDs.
         return type(self).__qualname__, vars(self) | {"normalize": False}
 
+#: Expiries at least this many business days out may have their discount factor implied from put-call parity.
+IMPLIED_DISCOUNT_MIN_BDTE = 126.
+
+
+@version("1.0")
+def consistent_discount_factor(strikes: np.ndarray, lower: np.ndarray, upper: np.ndarray, discount: float) -> float:
+    """Move ``discount`` into the range of discount factors for which one forward reconciles every strike.
+
+    Put-call parity bounds ``C - P = D*(F - K)`` per strike to ``[lower, upper]``, with
+    ``lower = C_bid - P_ask`` and ``upper = C_ask - P_bid`` in cash units. For a given discount factor ``D``
+    a common forward exists if and only if ``D`` lies in an interval ``[D_min, D_max]`` determined by the
+    quotes (a two-variable linear program in ``D*F`` and ``D``). If ``discount`` lies in it, or no ``D`` makes
+    the quotes consistent, ``discount`` is returned unchanged; otherwise the nearest point just inside the
+    interval is returned.
+    """
+    strikes = np.asarray(strikes, dtype=np.float64)
+    lower = np.asarray(lower, dtype=np.float64)
+    upper = np.asarray(upper, dtype=np.float64)
+    valid = np.isfinite(strikes) & np.isfinite(lower) & np.isfinite(upper) & (lower <= upper)
+    if valid.sum() < 2:
+        return float(discount)
+    k, lo, hi = strikes[valid], lower[valid], upper[valid]
+    # variables (A, D) with A = D*F: lo <= A - D*K <= hi
+    a_ub = np.vstack([np.c_[-np.ones_like(k), k], np.c_[np.ones_like(k), -k]])
+    b_ub = np.r_[-lo, hi]
+    bounds = []
+    for sign in (1., -1.):
+        res = linprog(c=[0., sign], A_ub=a_ub, b_ub=b_ub, bounds=[(None, None), (0., 2.)], method="highs")
+        if res.status != 0:
+            return float(discount)
+        bounds.append(float(res.x[1]))
+    d_min, d_max = bounds
+    if d_min <= discount <= d_max:
+        return float(discount)
+    # just inside the interval, so that the forward window is non-empty despite rounding
+    margin = 1e-3 * (d_max - d_min)
+    return float(min(max(discount, d_min + margin), d_max - margin))
+
+
+@version("2.0")
+def consistent_forward(lower: np.ndarray, upper: np.ndarray, estimate: float) -> float:
+    """Move ``estimate`` into the forward range consistent with every strike, if one exists.
+
+    Each strike's put-call parity bounds the (discounted) forward to ``[lower, upper]``, with
+    ``lower = C_bid - P_ask + DF*K`` and ``upper = C_ask - P_bid + DF*K``. If all these intervals
+    overlap, the estimate is clipped into their intersection, so that every strike's call quote and
+    put-parity quote are consistent. If they do not overlap, no forward reconciles all strikes and the
+    estimate is returned unchanged. (Maximizing the number of reconciled strikes instead was tested on
+    every cached SPX day: it let sparse long-dated wing quotes move the forward by up to 2%.)
+    """
+    lower = np.asarray(lower, dtype=np.float64)
+    upper = np.asarray(upper, dtype=np.float64)
+    assert lower.shape == upper.shape and lower.ndim == 1, f"Expected matching vectors, found {lower.shape} and {upper.shape}"
+    valid = np.isfinite(lower) & np.isfinite(upper) & (lower <= upper)
+    if not np.any(valid):
+        return float(estimate)
+    low, high = float(lower[valid].max()), float(upper[valid].min())
+    if low > high:
+        return float(estimate)
+    return float(min(max(estimate, low), high))
+
 def _uid(ticker, d, raw_day_filter, expiry_filter) -> str:
     return f"enrich/{named_unique_filename48_8(f'{str(expiry_filter)},{str(raw_day_filter)}',expiry_filter,raw_day_filter)}"+\
            f"/{ticker}/{fmt_date(d)}"
 
 @_processing(fmt=SubDir.PANDAS_PARQUET).cache(
-            "0.9",
-            dependencies=[collect_raw_day, ExpiryFilter],
+            "0.11",
+            dependencies=[collect_raw_day, ExpiryFilter, consistent_forward, consistent_discount_factor],
             uid=_uid,
             exclude_args=['verbose','raw_data','raise_if_bad_day','refresh_cache'])
 def enrich_day( ticker : str, d : dt.date, raw_data : pd.DataFrame|None = None, *, 
@@ -776,7 +836,20 @@ def enrich_day( ticker : str, d : dt.date, raw_data : pd.DataFrame|None = None, 
         if np.sum(either_cp[mask]) < expiry_filter.num_min_either_traded:
             dropped_expiries.append(f"{strid} (insufficient traded options)")
             continue
+        # From about six months out the zero-curve discount factor can be inconsistent with the quotes'
+        # own put-call parity rate; move it only as far as needed for one forward to reconcile every strike.
+        if data['bdte'].to_numpy()[mask][0] >= IMPLIED_DISCOUNT_MIN_BDTE:
+            k_t      = strike[mask]
+            implied  = consistent_discount_factor(k_t, (mkt_call_bid - mkt_put_ask)[mask], (mkt_call_ask - mkt_put_bid)[mask], df_ref[mask][0])
+            if implied != df_ref[mask][0]:
+                df_ref[mask]    = implied
+                dffwd_ask[mask] = (mkt_call_ask - mkt_put_bid)[mask] + implied*k_t
+                dffwd_bid[mask] = (mkt_call_bid - mkt_put_ask)[mask] + implied*k_t
+                dffwd_mid[mask] = 0.5*(dffwd_ask[mask] + dffwd_bid[mask])   # spreads, hence weights, are unchanged
         dffwd_t          = np.sum(dffwd_mid[mask] * dffwd_wght[mask]) / np.sum(dffwd_wght[mask]) # weighted forward for this expiry_id
+        # Wide wing quotes can pull the weighted mean just outside the range where every strike's call
+        # and put-parity bands overlap; if that range exists, move the forward into it.
+        dffwd_t          = consistent_forward(dffwd_bid[mask], dffwd_ask[mask], dffwd_t)
         if np.min(dffwd_t) < 1E-6:
             dropped_expiries.append(f"{strid} (cannot compute implied forward)")
             continue
@@ -911,6 +984,8 @@ def enrich_day( ticker : str, d : dt.date, raw_data : pd.DataFrame|None = None, 
     if len(drop) > 0:
         data.drop(columns=drop, inplace=True)
 
+    arrays.df = df_ref.astype(np.float32)   # discount factors, implied from parity where adjusted
+
     # copy over
     for r, v in arrays.items():
         data[r] = v
@@ -974,14 +1049,14 @@ from openqdata.widb import _cli_defaults
 @click.command()
 @click.argument("tickers", nargs=-1, required=True)
 @click.option("--period",nargs=2, type=click.DateTime(formats=["%Y-%m-%d"]), default=_cli_defaults.period, metavar="START END", help="Period YYYY-MM-DD YYYY-MM-DD")
-@click.option('--halfdays', is_flag=True, help="Include half days")
+@click.option('--exclude-halfdays', 'exclude_halfdays', is_flag=True, help="Exclude NYSE early-close days (included by default)")
 @click.option('--workers', default=_cli_defaults.workers, help='Number of workers', type=int)
 @click.option('--threading', is_flag=True, help="Use only threading, no multiprocessing")
 @click.option('--refresh', is_flag=True, help="Refresh data (this will only refresh the top level files)")
 
 def main(tickers : list[str],
         period : list[dt.datetime], 
-        halfdays : bool, 
+        exclude_halfdays : bool, 
         workers : int, 
         threading : bool, 
         refresh : bool):
@@ -992,7 +1067,7 @@ def main(tickers : list[str],
     from cdxcore.jcpool import JCPool
 
     start, end         = period
-    date_range         = DateRange(start=to_date(start), end=to_date(end), exclude_half_days=not halfdays)
+    date_range         = DateRange(start=to_date(start), end=to_date(end), exclude_half_days=exclude_halfdays)
     pool_config        = PoolConfig(num_workers=workers, threading=threading)
     raw_day_filter     = RawDayFilter()   
     expiry_filter      = ExpiryFilter()

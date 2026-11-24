@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from cdxcore.uniquehash import named_unique_filename48_8
 from cdxcore.verbose import Context
 
 from openqdata.arbfree.arbfree import MkArbFree
@@ -40,7 +41,19 @@ def test_mk_arbfree_to_linear_preserves_all_other_settings() -> None:
             assert getattr(linear, field.name) == getattr(original, field.name)
 
 
-def _assert_surface_result_invariants(
+def _assert_density(strikes: np.ndarray, density: np.ndarray) -> None:
+    assert density.shape == strikes.shape
+    assert density.min() >= -1e-9
+    assert density.sum() == pytest.approx(1.0, abs=1e-8)
+    assert strikes @ density == pytest.approx(1.0, abs=1e-8)
+
+
+def _assert_within_quotes(fit: np.ndarray, bids: np.ndarray, asks: np.ndarray, mask: np.ndarray) -> None:
+    assert np.all(fit[mask] >= bids[mask] - 1e-7)
+    assert np.all(fit[mask] <= asks[mask] + 1e-7)
+
+
+def _assert_expiry_result_invariants(
     result,
     input_expiries: np.ndarray,
     input_strikes: list[np.ndarray],
@@ -49,50 +62,69 @@ def _assert_surface_result_invariants(
 ) -> None:
     count = len(result.expiries)
     assert count > 0
-    assert len(result.xstrikes) == count
-    assert len(result.masks) == count
-    assert len(result.fits1) == count
-    assert len(result.fitsX) == count
-    assert len(result.mstrikes) == count
-    assert len(result.xix_to_mix) == count
-    assert len(result.input_index) == count
+    for name in ("xstrikes", "xdensities", "masks", "fits1", "strikes", "bids", "asks", "input_index", "variances"):
+        assert len(result[name]) == count, name
     assert np.all(np.diff(result.expiries) > 0.0)
 
     input_index = np.asarray(result.input_index, dtype=np.int32)
     assert np.all(np.diff(input_index) > 0)
-    assert np.all(input_index >= 0)
-    assert np.all(input_index < len(input_expiries))
-    np.testing.assert_allclose(result.expiries.astype(np.float64), input_expiries[input_index], rtol=0.0, atol=0.0)
+    np.testing.assert_array_equal(result.expiries, input_expiries[input_index])
 
-    for output_index, (xstrikes_t, mask_t, fit1_t, fitx_t, mstrikes_t, xix_to_mix_t) in enumerate(zip(
-        result.xstrikes,
-        result.masks,
-        result.fits1,
-        result.fitsX,
-        result.mstrikes,
-        result.xix_to_mix,
-        strict=True,
-    )):
-        source_strikes_t = input_strikes[input_index[output_index]]
-        source_bids_t = input_bids[input_index[output_index]]
-        source_asks_t = input_asks[input_index[output_index]]
-        mask_t = np.asarray(mask_t, dtype=bool)
-
+    for output_index, source_index in enumerate(input_index):
+        xstrikes_t = result.xstrikes[output_index]
+        mask_t     = np.asarray(result.masks[output_index], dtype=bool)
+        fit1_t     = result.fits1[output_index]
+        assert mask_t.shape == fit1_t.shape == input_strikes[source_index].shape
         assert np.all(np.diff(xstrikes_t) > 0.0)
-        assert mask_t.shape == source_strikes_t.shape
-        assert np.array_equal(source_strikes_t[mask_t], xstrikes_t[1:-1])
-        assert np.all(np.diff(mstrikes_t) > 0.0)
-        assert fit1_t.shape == fitx_t.shape == source_strikes_t.shape
-        assert source_bids_t[mask_t].shape == source_asks_t[mask_t].shape == fit1_t[mask_t].shape == fitx_t[mask_t].shape == xstrikes_t[1:-1].shape
+        assert np.array_equal(input_strikes[source_index][mask_t], xstrikes_t[1:-1])
         assert np.all(np.isfinite(fit1_t))
-        assert np.all(np.isfinite(fitx_t))
-        assert np.all(fit1_t[mask_t] >= source_bids_t[mask_t] - 1e-7)
-        assert np.all(fit1_t[mask_t] <= source_asks_t[mask_t] + 1e-7)
+        _assert_within_quotes(fit1_t, input_bids[source_index], input_asks[source_index], mask_t)
+        _assert_density(xstrikes_t, result.xdensities[output_index])
+        # Boundary strikes widen in time (arXiv:2601.11209 remark 2.7).
+        if output_index > 0:
+            assert xstrikes_t[0] <= result.xstrikes[output_index - 1][0]
+            assert xstrikes_t[-1] >= result.xstrikes[output_index - 1][-1]
 
+
+def _assert_surface_result_invariants(
+    result,
+    input_expiries: np.ndarray,
+    input_strikes: list[np.ndarray],
+    input_bids: list[np.ndarray],
+    input_asks: list[np.ndarray],
+    *,
+    fitsx_within_quotes: bool,
+    calendar_tolerance: float = 1e-12,
+) -> None:
+    _assert_expiry_result_invariants(result, input_expiries, input_strikes, input_bids, input_asks)
+    count = len(result.expiries)
+    for name in ("fitsX", "mstrikes", "mdensities", "xix_to_mix"):
+        assert len(result[name]) == count, name
+
+    for output_index, source_index in enumerate(result.input_index):
+        xstrikes_t   = result.xstrikes[output_index]
+        mask_t       = np.asarray(result.masks[output_index], dtype=bool)
+        fitx_t       = result.fitsX[output_index]
+        mstrikes_t   = result.mstrikes[output_index]
+        xix_to_mix_t = result.xix_to_mix[output_index]
+
+        assert fitx_t.shape == mask_t.shape
+        assert np.all(np.isfinite(fitx_t))
+        if fitsx_within_quotes:
+            _assert_within_quotes(fitx_t, input_bids[source_index], input_asks[source_index], mask_t)
+        assert np.all(np.diff(mstrikes_t) > 0.0)
         if xix_to_mix_t is None:
             assert np.array_equal(mstrikes_t, xstrikes_t)
         else:
             assert np.array_equal(mstrikes_t[xix_to_mix_t], xstrikes_t)
+        _assert_density(mstrikes_t, result.mdensities[output_index])
+
+    # Calendar no-arbitrage: model call prices do not decrease in expiry on each later model grid.
+    for t in range(1, count):
+        strikes_t = result.mstrikes[t]
+        earlier   = np.maximum(0.0, result.mstrikes[t - 1][None, :] - strikes_t[:, None]) @ result.mdensities[t - 1]
+        later     = np.maximum(0.0, strikes_t[None, :] - strikes_t[:, None]) @ result.mdensities[t]
+        assert np.min(later - earlier) >= -calendar_tolerance
 
 
 @pytest.mark.parametrize("expect_drop", [False, True])
@@ -101,12 +133,94 @@ def test_mk_arbfree_surface_on_synthetic_samples(expect_drop: bool) -> None:
 
     result = MkArbFree("surface")(expiries, strikes, bids, asks, verbose=Context.quiet)
 
-    if expect_drop:
-        assert len(result.expiries) < len(expiries)
-    else:
-        assert len(result.expiries) == len(expiries)
+    # The concave middle expiry carries butterfly arbitrage and must be dropped.
+    assert list(result.input_index) == ([0, 2] if expect_drop else [0, 1, 2])
+    assert result.expiry_linear is False
+    _assert_surface_result_invariants(result, expiries, strikes, bids, asks, fitsx_within_quotes=True)
 
-    _assert_surface_result_invariants(result, expiries, strikes, bids, asks)
+
+@pytest.mark.parametrize("expect_drop", [False, True])
+def test_mk_arbfree_expiry_mode_skips_surface_fit(expect_drop: bool) -> None:
+    expiries, strikes, bids, asks = surface_sample(expect_drop)
+
+    result = MkArbFree("expiry")(expiries, strikes, bids, asks, verbose=Context.quiet)
+
+    assert list(result.input_index) == ([0, 2] if expect_drop else [0, 1, 2])
+    assert result.fitsX is None and result.mstrikes is None and result.mdensities is None and result.xix_to_mix is None
+    assert result.run_time_surface is None
+    _assert_expiry_result_invariants(result, expiries, strikes, bids, asks)
+    with pytest.raises(ValueError, match='Cannot use \'mode\' "surface"'):
+        result.price(.5, np.array([1.0]), mode="surface")
+    np.testing.assert_array_equal(result.price(.5, np.array([.9, 1.1])), result.price(.5, np.array([.9, 1.1]), mode="expiry"))
+
+
+def test_mk_arbfree_smooth_surface_keeps_linear_expiry_fit() -> None:
+    expiries, strikes, bids, asks = surface_sample(False)
+
+    result = MkArbFree("surface", smoothness=.25)(expiries, strikes, bids, asks, verbose=Context.quiet)
+
+    assert result.smoothness == .25
+    assert result.expiry_linear is True
+    assert list(result.input_index) == [0, 1, 2]
+    # the smooth surface comes from an interior-point solver, which is accurate to its tolerance, not to a vertex
+    _assert_surface_result_invariants(result, expiries, strikes, bids, asks, fitsx_within_quotes=True, calendar_tolerance=1e-8)
+
+
+@pytest.mark.parametrize("smoothness,expected", [(None, {"HIGHS"}), (.25, {"CLARABEL"})])
+def test_mk_arbfree_surface_solver_choice(monkeypatch, smoothness, expected) -> None:
+    """Smooth surface fits use the interior-point solver directly; linear ones use simplex."""
+    import cvxpy as cp
+    expiries, strikes, bids, asks = surface_sample(False)
+    used, solve = [], cp.Problem.solve
+
+    def recording_solve(self, *args, **kwargs):
+        used.append((len(self.variables()), kwargs["solver"]))
+        return solve(self, *args, **kwargs)
+
+    monkeypatch.setattr(cp.Problem, "solve", recording_solve)
+    MkArbFree("surface", smoothness=smoothness)(expiries, strikes, bids, asks, verbose=Context.quiet)
+
+    # the surface problem is the one with a density variable per expiry
+    most = max(n for n, _ in used)
+    assert most >= len(expiries)
+    assert {solver for n, solver in used if n == most} == expected
+    # per-expiry fits stay linear and therefore on simplex
+    assert {solver for n, solver in used if n < most} <= {"HIGHS"}
+
+
+@pytest.mark.parametrize("smoothness", [None, .25])
+def test_mk_arbfree_price_modes_reproduce_stored_fits(smoothness) -> None:
+    expiries, strikes, bids, asks = surface_sample(False)
+    result = MkArbFree("surface", smoothness=smoothness)(expiries, strikes, bids, asks, verbose=Context.quiet)
+
+    for t, expiry in enumerate(result.expiries):
+        # "expiry" prices the (linear) per-expiry density, "surface" the smoothed surface density.
+        np.testing.assert_allclose(result.price(expiry, result.strikes[t], mode="expiry"), result.fits1[t], rtol=0.0, atol=1e-12)
+        np.testing.assert_allclose(result.price(expiry, result.strikes[t], mode="surface"), result.fitsX[t], rtol=0.0, atol=1e-12)
+        np.testing.assert_array_equal(result.price(expiry, result.strikes[t]), result.price(expiry, result.strikes[t], mode="surface"))
+
+    # Both kernels collapse to intrinsic value below one minute.
+    strikes_0 = np.array([.8, 1.0, 1.2])
+    for mode in ("expiry", "surface"):
+        np.testing.assert_allclose(result.price(0.0, strikes_0, mode=mode), [.2, 0.0, 0.0], rtol=0.0, atol=1e-15)
+
+
+def test_mk_arbfree_cache_key_ignores_operational_fields() -> None:
+    def key(config: MkArbFree) -> str:
+        return named_unique_filename48_8("arbfree", config)
+
+    base = key(MkArbFree())
+    assert key(MkArbFree(timeout_seconds=1.0)) == base
+    assert key(MkArbFree(timeout_seconds=None)) == base
+    assert key(MkArbFree(_eps_no_arb=.5, _debug_verbose_cvxpy={"surface"}, _remove_no_arb_strikes=False)) == base
+    # surface_expiry_linear only matters for a smooth surface fit.
+    assert key(MkArbFree(surface_expiry_linear=False)) == base
+    assert key(MkArbFree("expiry", smoothness=.2, surface_expiry_linear=False)) == key(MkArbFree("expiry", smoothness=.2))
+    assert key(MkArbFree(smoothness=.2, surface_expiry_linear=False)) != key(MkArbFree(smoothness=.2))
+    assert key(MkArbFree(smoothness=.2)) != base
+    assert key(MkArbFree(smoothness=.2)) != key(MkArbFree(smoothness=.3))
+    assert key(MkArbFree("expiry")) != base
+    assert key(MkArbFree(min_half_spread=2e-4)) != base
 
 
 def test_make_extended_strikes_trims_invalid_boundary_slopes() -> None:

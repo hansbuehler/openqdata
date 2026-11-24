@@ -24,7 +24,7 @@ def synthetic_massive(monkeypatch):
 
     import openqdata.massive.expiries
     import openqdata.massive.tickers.data
-    import openqdata.massive.tickers.filtered_history
+    import openqdata.massive.tickers.filtered_history  # noqa: F401  (load before patching MassiveClient)
     from openqdata.massive import MassiveClient
     from openqdata.yahoo import YFClient
     inputs = runpy.run_path(str(Path(__file__).parent / "stored_data/synthetic_massive.py"))

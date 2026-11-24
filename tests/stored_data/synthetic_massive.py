@@ -63,10 +63,20 @@ def request(url: str, params: dict | None = None) -> dict:
             response = requests.Response()
             response.status_code = 404
             raise requests.HTTPError(response=response)
-        return dict(open=101., close=103., high=104., low=100., volume=123456.)
+        # Prices move with the day of month; adjusted values before 2024-01-02 carry an invented 2:1 split.
+        adjusted = str(params.get('adjusted', 'false')).lower() == 'true'
+        scale = .5 if adjusted and date.fromisoformat(day) < date(2024, 1, 2) else 1.
+        close = 100. + date.fromisoformat(day).day
+        return dict(open=(close - 2.)*scale, close=close*scale, high=(close + 1.)*scale, low=(close - 3.)*scale,
+                    volume=123456.)
     if path.startswith('/v3/reference/tickers/'):
         return {'results': dict(active=True, list_date='1990-01-02', ticker=path.rsplit('/', 1)[-1])}
     if path.startswith('/vX/reference/tickers/'):
+        if path.split('/')[4] == 'META':
+            return {'results': {'events': [
+                dict(date='2022-06-09', type='ticker_change', ticker_change=dict(ticker='META')),
+                dict(date='2012-05-18', type='ticker_change', ticker_change=dict(ticker='FB')),
+            ]}}
         return {'results': {'events': []}}
     if path.startswith('/v3/reference/options/contracts/'):
         return {'results': contract(path.rsplit('/', 1)[-1])}
@@ -90,3 +100,58 @@ def responses() -> dict:
     normal = request('/v3/trades/KWR', {'timestamp': '2024-01-02'})['results'][0]
     closing = dict(normal, conditions=[15], sequence_number=2, sip_timestamp=normal['sip_timestamp'] + 10**9)
     return dict(pagination_pages=pages, closing_trade_sample=[normal, closing])
+
+
+def at(day: date, hh: int, mm: int, ss: int = 0, us: int = 0) -> int:
+    """SIP timestamp in nanoseconds for New York wall-clock time on ``day``."""
+    return int(datetime.combine(day, time(hh, mm, ss), TZ_NY).timestamp()) * 10**9 + us * 1000
+
+
+def trade_condition_payload(day: date) -> list[dict]:
+    """
+    One ``/v3/trades`` page covering the condition and session-window matrix.
+
+    Sequence numbers 1-12 are in session, one second apart, with one condition list each;
+    13-15 are regular trades at 08:00, 16:00:00 and 16:00:01; 16 and 17 share 11:00:00.
+    """
+    conditions = [[8], [19], [15], [38], [25], [16], [9], [52], [53], [37], [], [14]]
+    rows = [dict(price=100. + seq, size=100., sequence_number=seq, sip_timestamp=at(day, 10, 0, seq), conditions=c)
+            for seq, c in enumerate(conditions, 1)]
+    rows += [dict(price=99., size=100., sequence_number=13, sip_timestamp=at(day, 8, 0), conditions=[]),
+             dict(price=98., size=100., sequence_number=14, sip_timestamp=at(day, 16, 0), conditions=[]),
+             dict(price=97., size=100., sequence_number=15, sip_timestamp=at(day, 16, 0, 1), conditions=[]),
+             dict(price=100., size=1., sequence_number=16, sip_timestamp=at(day, 11, 0), conditions=[]),
+             dict(price=104., size=3., sequence_number=17, sip_timestamp=at(day, 11, 0), conditions=[])]
+    return rows[::-1]   # provider order is not trusted
+
+
+def quote_validity_payload(day: date) -> list[dict]:
+    """
+    One ``/v3/quotes`` page with valid and invalid quotes, keyed by ``sequence_number``.
+
+    Valid: 1, 5 (one-sided zero size), 7 (08:00), 8 (16:00:00), 9 (16:00:01), 10 and 11 (shared 11:00:00).
+    Invalid: 2 crossed, 3 locked, 4 zero bid, 6 both sizes zero, 12 crossed at 11:00:00.
+    """
+    def quote(seq, ts, bid, ask, bid_size=10., ask_size=20.):
+        return dict(bid_price=bid, ask_price=ask, bid_size=bid_size, ask_size=ask_size, sequence_number=seq, sip_timestamp=ts)
+    return [quote(12, at(day, 11, 0), 101., 100.),
+            quote(11, at(day, 11, 0), 100.5, 101.5),
+            quote(10, at(day, 11, 0), 100., 101.),
+            quote(1, at(day, 10, 0, 0), 100., 101.),
+            quote(2, at(day, 10, 0, 1), 101., 100.),
+            quote(3, at(day, 10, 0, 2), 100., 100.),
+            quote(4, at(day, 10, 0, 3), 0., 101.),
+            quote(5, at(day, 10, 0, 4), 100., 101., bid_size=0., ask_size=5.),
+            quote(6, at(day, 10, 0, 5), 100., 101., bid_size=0., ask_size=0.),
+            quote(7, at(day, 8, 0), 100., 101.),
+            quote(8, at(day, 16, 0), 100., 101.),
+            quote(9, at(day, 16, 0, 1), 100., 101.)]
+
+
+def trade_frame(day: date, rows: list[tuple]) -> pl.DataFrame:
+    """``SCHEMA_TRADES`` frame from ``(sip_ns, price, size, trade_code, sequence_number)`` rows."""
+    ns, price, size, code, seq = zip(*rows, strict=True)
+    return pl.DataFrame(dict(ts_ns=pl.Series(ns, dtype=pl.Int64).cast(pl.Datetime('ns')).dt.replace_time_zone('UTC')
+                             .dt.convert_time_zone(TZ_NY.key),
+                             price=price, size=size, trade_code=code, sequence_number=seq),
+                        schema=MassiveClient.SCHEMA_TRADES)

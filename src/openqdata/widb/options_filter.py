@@ -9,14 +9,14 @@ from __future__ import annotations
 import datetime as dt
 import math as math
 import warnings as warnings
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
-from cdxcore.err import verify, verify_inp
+from cdxcore.err import verify_inp
 from cdxcore.subdir import CacheMode
 from cdxcore.uniquehash import named_unique_filename48_8
-from cdxcore.util import fmt_big_byte_number, fmt_date, fmt_dict, fmt_list
+from cdxcore.util import fmt_dict, fmt_list
 from cdxcore.verbose import Context
 from cdxcore.version import version
 

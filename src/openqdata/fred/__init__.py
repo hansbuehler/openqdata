@@ -5,6 +5,10 @@ FRED (Federal Reserve Economic Data) rates.
 """
 
 from openqdata.fred.client import FREDClient
-from openqdata.fred.rates import load_fred_rates
+from openqdata.fred.rates import (
+    TREASURY_SERIES,
+    load_fred_rates,
+    load_fred_treasury_curve,
+)
 
-__all__ = ["FREDClient", "load_fred_rates"]
+__all__ = ["FREDClient", "TREASURY_SERIES", "load_fred_rates", "load_fred_treasury_curve"]

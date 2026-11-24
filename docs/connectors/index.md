@@ -21,4 +21,4 @@ Each data source is a subpackage with a `Client` class. They all follow the same
 Some modules derive data from these connectors:
 
 - **Ticker calendars.** `openqdata.tickers` combines Massive and Yahoo data into standard expiries, dividend and split flags, and earnings dates. See `build_ticker_calendar`.
-- **Business-day calendar.** `openqdata.biz_calendar` provides NYSE business days, half days and the `NMS5` normalized moneyness. All connectors use it.
+- **Business-day calendar.** `openqdata.biz_calendar` provides NYSE business days, half days and two normalized-moneyness scales, both with log-strike scale `log(1.1)`: `NMS`, regularized over about one hour (1/8 of a business day), and `NMS5`, regularized over five business days. The Massive contract filter uses `NMS`; the WIDB pipeline's `nms` and `nms_atm` fields use `NMS5`.

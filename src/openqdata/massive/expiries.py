@@ -24,7 +24,7 @@ from cdxcore.version import version
 
 from openqdata.biz_calendar import prev_business_day
 from openqdata.massive import MassiveClient
-from openqdata.tickers import SubDir, _locations_tickers
+from openqdata.tickers import _locations_tickers
 from openqdata.tickers.ticker_calendar import EXPIRY
 
 _expiries_cache = _locations_tickers

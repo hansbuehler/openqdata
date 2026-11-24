@@ -105,3 +105,89 @@ def test_earnings_stops_when_first_full_page_covers_start(monkeypatch):
     result = yahoo.YFClient.has_earnings.__wrapped__(client, "TEST", date(2020, 2, 1), date(2020, 2, 2))
     assert result["date"].to_list() == [date(2020, 2, 1), date(2020, 2, 2)]
     assert calls == [(100, 0)]
+
+
+def test_yahoo_index_becomes_naive_trading_dates(local_prices, monkeypatch):
+    client, _, downloaded = local_prices
+    # yfinance may index by New York midnight; the result is indexed by naive calendar dates.
+    downloaded.index = pd.DatetimeIndex(downloaded.index).tz_localize("America/New_York")
+    monkeypatch.setattr(yahoo.yf, "download", lambda *a, **kw: downloaded)
+    result = yahoo.YFClient.prices.__wrapped__(client, "TEST", date(2025, 1, 2), date(2025, 1, 4))
+    assert result.index.tz is None
+    assert list(result.index) == [pd.Timestamp("2025-01-02"), pd.Timestamp("2025-01-03")]
+
+
+@pytest.mark.parametrize("field,value,message", [
+    ("Open", 0., "Open prices"),
+    ("Low", 102.5, "High and Low are out of order"),   # first row: High 102 < Low 102.5
+    ("Low", 0., "Low prices"),
+])
+def test_invalid_yahoo_bar_raises_data_error(local_prices, monkeypatch, field, value, message):
+    client, _, downloaded = local_prices
+    downloaded.loc[downloaded.index[0], (field, "TEST")] = value
+    monkeypatch.setattr(yahoo.yf, "download", lambda *a, **kw: downloaded)
+    with pytest.raises(yahoo.DataError, match=message):
+        yahoo.YFClient.prices.__wrapped__(client, "TEST", date(2025, 1, 2), date(2025, 1, 4))
+
+
+def _flaky_download(downloaded, failures: int, calls: list):
+    def download(*args, **kwargs):
+        calls.append(kwargs["start"])
+        if len(calls) <= failures:
+            raise TimeoutError("synthetic timeout")
+        return downloaded.copy()
+    return download
+
+
+def test_yahoo_timeout_retries_with_doubling_sleep(local_prices, monkeypatch):
+    client, expected, downloaded = local_prices
+    calls, sleeps = [], []
+    monkeypatch.setattr(yahoo.yf, "download", _flaky_download(downloaded, 2, calls))
+    monkeypatch.setattr(yahoo.time, "sleep", sleeps.append)
+    config = yahoo.YFConnectionConfig(max_retries=2, timeout=.5)
+    result = yahoo.YFClient.prices.__wrapped__(client, "TEST", date(2025, 1, 2), date(2025, 1, 4), yfconnection_config=config)
+    np.testing.assert_array_equal(result["Close"], expected["Close"])
+    assert len(calls) == 3
+    assert sleeps == [.5, 1.]
+
+
+def test_yahoo_timeout_gives_up_after_max_retries(local_prices, monkeypatch):
+    client, _, downloaded = local_prices
+    calls = []
+    monkeypatch.setattr(yahoo.yf, "download", _flaky_download(downloaded, 10, calls))
+    monkeypatch.setattr(yahoo.time, "sleep", lambda s: None)
+    config = yahoo.YFConnectionConfig(max_retries=2, timeout=.5)
+    with pytest.raises(TimeoutError, match="Retry later"):
+        yahoo.YFClient.prices.__wrapped__(client, "TEST", date(2025, 1, 2), date(2025, 1, 4), yfconnection_config=config)
+    assert len(calls) == 3
+
+
+def test_yahoo_rate_limit_is_not_retried(local_prices, monkeypatch):
+    client, _, _ = local_prices
+    def download(*args, **kwargs):
+        raise yahoo.yf.exceptions.YFRateLimitError()
+    monkeypatch.setattr(yahoo.yf, "download", download)
+    monkeypatch.setattr(yahoo.time, "sleep", lambda s: pytest.fail("rate limits must not be retried"))
+    with pytest.raises(TimeoutError, match="Retry later"):
+        yahoo.YFClient.prices.__wrapped__(client, "TEST", date(2025, 1, 2), date(2025, 1, 4))
+
+
+@pytest.mark.parametrize("fast_info_fails", [False, True])
+def test_no_earnings_for_etf(monkeypatch, fast_info_fails):
+    class Ticker:
+        info = {"quoteType": "etf"}
+
+        @property
+        def fast_info(self):
+            if fast_info_fails:
+                raise KeyError("quoteType")   # falls back to .info
+            return {"quoteType": "ETF"}
+
+        def get_earnings_dates(self, *, limit, offset):
+            raise AssertionError("ETFs have no earnings to page")
+
+    monkeypatch.setattr(yahoo.yf, "Ticker", lambda ticker: Ticker())
+    client = yahoo.YFClient()
+    monkeypatch.setattr(client, "validate_status", lambda: None)
+    result = yahoo.YFClient.has_earnings.__wrapped__(client, "SPY", date(2020, 1, 1), date(2020, 12, 31))
+    assert result.is_empty() and result.schema == yahoo.YFClient.SCHEMA_HAS_EARNINGS

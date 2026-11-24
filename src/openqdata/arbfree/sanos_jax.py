@@ -9,29 +9,23 @@ from __future__ import annotations
 
 import math
 import warnings as warnings
-from dataclasses import asdict, dataclass, field
 
-import cvxpy as cp
 import numpy as np
 import scipy
 from cdxcore.bs import bs
-from cdxcore.err import verify, verify_inp
-from cdxcore.pretty import PrettyObject
+from cdxcore.err import verify_inp
 from cdxcore.verbose import Context
 from cdxcore.version import version
-from cvxpy.error import SolverError
 
 from openqdata.arbfree.sanos import SanosFitter
 from openqdata.arbfree.sanos_tools import (
-    SanosLPSolver,
     SanosPricer,
     make_variances,
-    warn_and_fix_density,
 )
 from openqdata.arbfree.tridiag import solve_sanos_tridiagonal
 from openqdata.biz_calendar import DAYS_PER_YEAR, ONE_MINUTE
 from openqdata.jax.bbjax import BackboneJax
-from openqdata.utils.backbone import Backbone, BackboneNumpy
+from openqdata.utils.backbone import Backbone
 
 _bbjax =BackboneJax()
 

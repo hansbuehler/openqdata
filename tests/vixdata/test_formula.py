@@ -53,3 +53,21 @@ def test_calendar_interpolation_is_in_total_variance_not_volatility() -> None:
     assert result == pytest.approx(expected)
     with pytest.raises(ValueError, match="bracket"):
         constant_maturity_vix(near_days=24, next_days=28, near_total_variance=0.01, next_total_variance=0.02)
+
+
+def test_zero_bid_cutoff_skips_absent_strikes_but_resets_on_invalid_books() -> None:
+    strikes = np.arange(60, 141, 10, dtype=float)
+    puts = np.asarray([0.01, 0.1, 0.2, 1, 4, 10, 19, 28, 38], dtype=float)
+    calls = np.maximum(puts + 102 - strikes, 0.02)
+    cb, ca, pb, pa = calls.copy(), calls.copy(), puts.copy(), puts.copy()
+    # Puts: zero bid at 80, absent 70, zero bid at 60 -> two consecutive zeros, stop at 60.
+    pb[[0, 2]] = 0
+    pb[1] = pa[1] = np.nan
+    # Calls: zero bid at 120, crossed (invalid, not absent) 130, zero bid at 140 -> no stop.
+    cb[6], cb[7], ca[7], cb[8] = 0, 0.5, 0.4, 0
+    strip = select_vix_strip(strikes=strikes, call_bids=cb, call_asks=ca,
+                             put_bids=pb, put_asks=pa, discount_factor=1)
+    assert strip.put_zero_bid_stop == 60 and strip.call_zero_bid_stop is None
+    # Zero-bid contracts are never selected, whether or not they end a wing.
+    np.testing.assert_array_equal(strip.strikes, [90, 100, 110])
+    np.testing.assert_array_equal(strip.indices, [3, 4, 5])

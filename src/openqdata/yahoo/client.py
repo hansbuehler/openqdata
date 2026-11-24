@@ -188,7 +188,7 @@ class YFClient(object):
             except yf.exceptions.YFRateLimitError as e:
                 raise TimeoutError(f"{ticker} yfinance timeout error: {e}. Retry later")
             except TimeoutError as e:
-                if timeout_cnt > yfconnection_config.max_retries:
+                if timeout_cnt >= yfconnection_config.max_retries:
                     raise TimeoutError(f"{ticker} yfinance timeout error: {e}. Retry later")
                 time.sleep(time_sleep)
                 time_sleep *= 2

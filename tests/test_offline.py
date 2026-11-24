@@ -1,8 +1,8 @@
 from datetime import date
 
 import pytest
+from cdxcore.subdir import CacheMustExistError
 
-from openqdata import env
 from openqdata.fred import FREDClient
 from openqdata.fred.rates import _fetch_fred_series, load_fred_rates
 from openqdata.massive import MassiveClient
@@ -30,9 +30,9 @@ def test_live_entry_points_refuse_fixture_mode(operation):
 
 def test_missing_fred_cache_does_not_fall_back_to_network(monkeypatch):
     monkeypatch.delenv("FRED_API_KEY", raising=False)
-    with pytest.raises(Exception) as error:
+    # cache-only mode reports the missing fixture instead of reaching the (blocked) network.
+    with pytest.raises(CacheMustExistError, match="failed to read cache 'fred/1901-01-01_1901-01-02'.*File does not exist"):
         load_fred_rates("1901-01-01", "1901-01-02")
-    assert not isinstance(error.value, AssertionError), "A missing fixture attempted network access"
 
 
 def test_missing_cboe_cache_does_not_fall_back_to_network(monkeypatch):

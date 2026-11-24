@@ -43,7 +43,7 @@ from massive import RESTClient
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-from openqdata import Locations, env
+from openqdata import env
 from openqdata.biz_calendar import TZ_NY, add_business_days
 from openqdata.massive.trade_conds import pack_conditions
 

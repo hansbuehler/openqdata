@@ -62,8 +62,8 @@ The daily pipeline is built on this client:
 
 - `collect_raw_day` cleans one day of quotes.
 - `enrich_day` adds implied forwards, normalized prices and Greeks.
-- `mk_arb_free_day` fits a linear arbitrage-free surface.
-- `filter_options_day` selects eligible options.
+- `mk_arb_free_day` fits an arbitrage-free surface to the full book: linear, or SANOS with `smoothness > 0`.
+- `filter_options_day` selects eligible options, and `fit_sanos_day` fits that selection.
 - `build_time_series` packs many days into arrays.
 
 The [WIDB benchmark data](../widb-benchmark/pipeline.md) page documents each stage, its defaults and Python examples. The result is cleaned quotes with an arbitrage-free interpolation.
@@ -72,9 +72,9 @@ Batch commands download and process a date range:
 
 ```sh
 python -m openqdata.widb.day SPX --period 2025-06-01 2025-09-01 --workers 4
-python -m openqdata.widb.arbfree SPX --period 2025-06-01 2025-09-01 --workers 4 --proceed
+python -m openqdata.widb.arbfree SPX --period 2025-06-01 2025-09-01 --workers 4
 ```
 
-With `--proceed`, the run continues past numerical errors on individual days.
+Both include NYSE early-close days unless `--exclude-halfdays` is given, and both resume from the cache after an interruption. `widb.arbfree` also takes `--population all|flt`, `--smoothness` and `--timeout-seconds`; it reports every failed day at the end and then exits with status 1. See [the batch command](../widb-benchmark/pipeline.md#batch-command-stored-models-and-statistics).
 
 ![Arbitrage-free processing](../../src/openqdata/widb/images/mkarbfree-process.png)

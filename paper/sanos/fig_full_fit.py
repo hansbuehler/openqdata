@@ -42,6 +42,7 @@ PANELS_PER_PAGE = (2, 4)
 def select_options(d: date, *, live: bool, max_options: int) -> pd.DataFrame:
     """Clean, fit linearly without arbitrage, then apply ``OptionsFilter``, as the original analysis did."""
     from cdxcore.verbose import Context
+
     from openqdata.arbfree.arbfree import MkArbFree
     from openqdata.widb.arbfree import mk_arb_free_day
     from openqdata.widb.day import ExpiryFilter, RawDayFilter

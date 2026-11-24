@@ -120,6 +120,42 @@ def load_fred_rates(start: str | date, end: str | date) -> pl.DataFrame:
     return df.select(["date", "on"] + rate_cols)
 
 
+#: FRED Treasury constant-maturity series and their maturities in years.
+TREASURY_SERIES: dict[str, float] = {
+    "DGS1MO": 1 / 12, "DGS3MO": .25, "DGS6MO": .5, "DGS1": 1., "DGS2": 2., "DGS3": 3., "DGS5": 5., "DGS7": 7., "DGS10": 10.,
+}
+
+
+@_fred_cache.cache("0.1", uid=lambda start, end: f"treasury/{start}_{end}")
+def load_fred_treasury_curve(start: str | date, end: str | date) -> pl.DataFrame:
+    """
+    Daily US Treasury constant-maturity yields from FRED, 1 month to 10 years.
+
+    Requires the ``FRED_API_KEY`` environment variable.
+
+    Parameters
+    ----------
+    start, end : str | date
+        Inclusive observation range.
+
+    Returns
+    -------
+    pl.DataFrame
+        ``date`` and one ``Float64`` column per series in :data:`TREASURY_SERIES`, as decimals
+        (``0.05`` for 5%). These are bond-equivalent par yields as published; missing observations
+        (holidays, discontinued tenors) are null. Only dates with at least one observation are kept.
+    """
+    start = start if not isinstance(start, str) else date.fromisoformat(start)
+    end = end if not isinstance(end, str) else date.fromisoformat(end)
+    api_key = FREDClient.api_key()
+    curve = None
+    for series_id in TREASURY_SERIES:
+        frame = _fetch_fred_series(api_key=api_key, series_id=series_id, start=start, end=end)
+        curve = frame if curve is None else curve.join(frame, on="date", how="full", coalesce=True)
+    curve = curve.sort("date").with_columns([(pl.col(c) / 100.).alias(c) for c in TREASURY_SERIES])
+    return curve.filter(pl.any_horizontal([pl.col(c).is_not_null() for c in TREASURY_SERIES]))
+
+
 if __name__ == "__main__":
     from openqdata.cli import run_module
 

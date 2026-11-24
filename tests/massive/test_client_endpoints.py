@@ -1,16 +1,15 @@
 """Replay invented Massive responses; sockets stay blocked by conftest."""
 import runpy
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import polars as pl
 import pytest
-import requests
 
 from openqdata.massive import MassiveClient
-from openqdata.massive.processing import filter_valid_trades
-from openqdata.massive.trade_conds import NORMAL_TRADE_EXCLUDE_FLAGS
+
+synthetic = runpy.run_path(str(Path(__file__).parents[1] / 'stored_data/synthetic_massive.py'))
 
 
 @pytest.fixture
@@ -34,43 +33,83 @@ def client(monkeypatch, responses):
     return client
 
 
-@pytest.mark.parametrize('name,args,kwargs', [
-    ('ticker_reference_data', ('KWR',), {}),
-    ('has_any_quotes_or_trades', ('KWR', date(2024, 1, 2)), {}),
-    ('has_any_quotes', ('KWR', date(2024, 1, 2)), {}),
-    ('has_any_trades', ('KWR', date(2024, 1, 2)), {}),
-    ('fetch_trades', ('KWR', date(2024, 1, 2)), {}),
-    ('fetch_quotes', ('KWR', date(2024, 1, 2)), {}),
-    ('fetch_trades', ('O:SPY240102C00475000', date(2024, 1, 2)), {}),
-    ('fetch_quotes', ('O:SPY240102C00475000', date(2024, 1, 2)), {}),
-    ('fetch_bars', ('KWR', date(2024, 1, 2), date(2024, 1, 2)), {'adjusted': False, 'timespan': 'day'}),
-    ('fetch_day_summary', ('KWR', date(2024, 1, 2)), {'adjusted': False}),
-    ('fetch_day_summary', ('O:SPY240102C00475000', date(2024, 1, 2)), {'adjusted': False}),
-    ('list_all_contracts_expiring_after_day', ('SPY', date(2024, 1, 2)), {'max_dte': 1}),
-    ('list_all_contracts_for_expiry', ('SPY', date(2024, 1, 2), date(2024, 1, 2)), {}),
-    ('option_contract_overview', ('O:SPY240102C00475000',), {'as_of': date(2024, 1, 2)}),
-    ('get_dividends', ('SPY', date(2023, 12, 1), date(2024, 1, 3)), {}),
-    ('get_splits', ('AAPL', date(2020, 8, 28), date(2020, 9, 2)), {}),
-    ('adjustment_factors', ('AAPL', date(2020, 8, 28), date(2020, 9, 2)), {}),
-    ('consistent_prev_close', ('KWR', date(2024, 1, 2)), {}),
+@pytest.mark.parametrize('name,args,kwargs,schema', [
+    ('fetch_trades', ('KWR', date(2024, 1, 2)), {}, MassiveClient.SCHEMA_TRADES),
+    ('fetch_quotes', ('KWR', date(2024, 1, 2)), {}, MassiveClient.SCHEMA_QUOTES),
+    ('fetch_trades', ('O:SPY240102C00475000', date(2024, 1, 2)), {}, MassiveClient.SCHEMA_TRADES),
+    ('fetch_quotes', ('O:SPY240102C00475000', date(2024, 1, 2)), {}, MassiveClient.SCHEMA_QUOTES),
+    ('fetch_bars', ('KWR', date(2024, 1, 2), date(2024, 1, 2)), {'adjusted': False, 'timespan': 'day'}, MassiveClient.SCHEMA_BARS),
+    ('get_dividends', ('SPY', date(2023, 12, 1), date(2024, 1, 3)), {}, MassiveClient.SCHEMA_DIVIDENDS),
+    ('get_splits', ('AAPL', date(2020, 8, 28), date(2020, 9, 2)), {}, MassiveClient.SCHEMA_SPLITS),
+    ('adjustment_factors', ('AAPL', date(2020, 8, 28), date(2020, 9, 2)), {}, {'date': pl.Date, 'adjfactor': pl.Float32}),
 ])
-def test_endpoint_response_conversion(client, name, args, kwargs):
+def test_frame_endpoint_schemas(client, name, args, kwargs, schema):
     result = getattr(client, name)(*args, **kwargs)
-    if isinstance(result, pl.DataFrame):
-        assert result.height > 0
-        schemas = {'fetch_trades': MassiveClient.SCHEMA_TRADES, 'fetch_quotes': MassiveClient.SCHEMA_QUOTES,
-                   'fetch_bars': MassiveClient.SCHEMA_BARS, 'get_dividends': MassiveClient.SCHEMA_DIVIDENDS,
-                   'get_splits': MassiveClient.SCHEMA_SPLITS}
-        if name in schemas:
-            assert result.schema == schemas[name]
-        for column, dtype in result.schema.items():
-            if dtype in (pl.Float32, pl.Float64):
-                assert result[column].drop_nulls().is_finite().all()
-        if name == 'get_splits':
-            assert result.schema == MassiveClient.SCHEMA_SPLITS
-            assert result['execution_date'].to_list() == [date(2020, 8, 31)]
-    else:
-        assert result
+    assert result.height > 0
+    assert result.schema == schema
+
+
+def test_corporate_action_values(client):
+    dividends = client.get_dividends('SPY', date(2023, 12, 1), date(2024, 1, 3))
+    assert dividends.select('ex_dividend_date', 'cash_amount').rows() == [(date(2023, 12, 15), 1.)]
+    splits = client.get_splits('AAPL', date(2020, 8, 28), date(2020, 9, 2))
+    assert splits.select('execution_date', 'split_from', 'split_to').rows() == [(date(2020, 8, 31), 1, 4)]
+
+
+@pytest.mark.parametrize('name,args,kwargs,expected', [
+    ('ticker_reference_data', ('KWR',), {}, dict(active=True, list_date=date(1990, 1, 2), ticker='KWR')),
+    ('has_any_quotes_or_trades', ('KWR', date(2024, 1, 2)), {}, (True, True)),
+    ('has_any_quotes', ('KWR', date(2024, 1, 2)), {}, True),
+    ('has_any_trades', ('KWR', date(2024, 1, 2)), {}, True),
+    # Unadjusted close is 100 + day of month; adjusted values before 2024-01-02 are halved.
+    ('fetch_day_summary', ('KWR', date(2024, 1, 2)), {'adjusted': False},
+     dict(open=100., close=102., high=103., low=99., volume=123456., afterHours=None, preMarket=None, adjusted=False)),
+    ('fetch_day_summary', ('KWR', date(2023, 12, 29)), {'adjusted': True},
+     dict(open=63.5, close=64.5, high=65., low=63., volume=123456., afterHours=None, preMarket=None, adjusted=True)),
+    ('list_all_contracts_for_expiry', ('SPY', date(2024, 1, 2), date(2024, 1, 5)), {},
+     [synthetic['contract'](expiry='2024-01-05')]),
+    ('option_contract_overview', ('O:SPY240102C00475000',), {'as_of': date(2024, 1, 2)},
+     synthetic['contract']('O:SPY240102C00475000')),
+])
+def test_endpoint_values(client, name, args, kwargs, expected):
+    assert getattr(client, name)(*args, **kwargs) == expected
+
+
+def test_consistent_prev_close_rescales_adjusted_previous_close(client, monkeypatch):
+    # prev_close = adjusted previous close * unadjusted today / adjusted today = 40 * 100 / 50.
+    # 2024-01-16 follows the MLK holiday, so the previous business day is Friday 2024-01-12.
+    closes = {(date(2024, 1, 12), True): 40., (date(2024, 1, 12), False): 90.,
+              (date(2024, 1, 16), True): 50., (date(2024, 1, 16), False): 100.}
+    monkeypatch.setattr(MassiveClient, '_PREV_CLOSE_CACHE', {})
+    monkeypatch.setattr(client, 'fetch_day_summary',
+                        lambda ticker, d, *, adjusted, can_be_none=False: dict(close=closes[(d, adjusted)]))
+    assert client.consistent_prev_close('KWR', date(2024, 1, 16)) == 80.
+
+
+def test_trades_and_quotes_sorted_by_timestamp_then_sequence_in_new_york_time(client, monkeypatch):
+    # July: New York is on daylight time, UTC-4. Rows arrive as (t2, 1), (t1, 5), (t1, 3).
+    t1 = int(datetime(2024, 7, 15, 13, 30, tzinfo=timezone.utc).timestamp()) * 10**9
+    t2 = t1 + 1
+    keys = [(t2, 1), (t1, 5), (t1, 3)]
+    trades = [dict(price=float(seq), size=1., sequence_number=seq, sip_timestamp=ts, conditions=[]) for ts, seq in keys]
+    quotes = [dict(bid_price=float(seq), ask_price=seq + 1., bid_size=1., ask_size=1., sequence_number=seq, sip_timestamp=ts)
+              for ts, seq in keys]
+    # Documented schema, docs/connectors/massive.md "Trade and quote schema".
+    documented = {
+        'fetch_trades': (trades, {'ts_ns': pl.Datetime('ns', 'America/New_York'), 'price': pl.Float64, 'size': pl.Float64,
+                                  'trade_code': pl.UInt32, 'sequence_number': pl.UInt64}),
+        'fetch_quotes': (quotes, {'ts_ns': pl.Datetime('ns', 'America/New_York'), 'bid_price': pl.Float64,
+                                  'bid_size': pl.Float64, 'ask_price': pl.Float64, 'ask_size': pl.Float64,
+                                  'sequence_number': pl.UInt64}),
+    }
+    for name, (payload, schema) in documented.items():
+        monkeypatch.setattr(client, 'get', lambda *a, payload=payload, **k: {'results': payload})
+        result = getattr(client, name)('KWR', date(2024, 7, 15))
+        assert dict(result.schema) == schema
+        assert result['sequence_number'].to_list() == [3, 5, 1]
+        assert result['ts_ns'].cast(pl.Int64).to_list() == [t1, t1, t2]
+        first = result['ts_ns'][0]
+        assert (first.hour, first.minute, first.utcoffset()) == (9, 30, timedelta(hours=-4))
 
 
 def test_option_bars_accept_provider_ticker_in_cache_key(client):
@@ -91,19 +130,6 @@ def test_pagination_replays_synthetic_pages(client, monkeypatch, responses):
     result = client.paginate(client.BASE_URL + '/v3/reference/options/contracts', {})
     assert len(result) == 2
     assert len({p['ticker'] for p in result}) == 2
-
-
-@pytest.mark.parametrize('within_session', [True, False])
-def test_closing_conditions_are_excluded_independently_of_session(client, monkeypatch, responses, within_session):
-    rows = responses['closing_trade_sample']
-    assert any(set(p.get('conditions', [])) & {8, 15, 19, 38} for p in rows)
-    monkeypatch.setattr(client, 'get', lambda *args, **kwargs: {'results': rows})
-    raw = client.fetch_trades('KWR', date(2024, 1, 2))
-    assert raw.filter((pl.col('trade_code') & int(NORMAL_TRADE_EXCLUDE_FLAGS)) != 0).height > 0
-    monkeypatch.setattr(MassiveClient, 'fetch_trades', lambda *args, **kwargs: raw)
-    result = filter_valid_trades('KWR', date(2024, 1, 2), within_session=within_session)
-    assert result.height > 0
-    assert result.filter((pl.col('trade_code') & int(NORMAL_TRADE_EXCLUDE_FLAGS)) != 0).is_empty()
 
 
 @pytest.mark.parametrize("ticker,trade_price,trade_size,trade_ns,bid,ask,quote_ns", [

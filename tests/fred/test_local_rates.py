@@ -31,7 +31,7 @@ def test_fred_fallback_scaling_and_forward_fill(monkeypatch):
 
 @pytest.mark.parametrize("values", [[0., 0., 0., 0., 0.], [None, 0., None, None, None],
                                     [1., -1., None, None, None], [-1., -2., None, None, None],
-                                    [None, None, None, None, None]])
+                                    [None, None, 2., 3., 4.], [None, None, None, None, None]])
 def test_fred_keeps_observations_regardless_of_rate_sign(monkeypatch, values):
     names = ["SOFR", "EFFR", "DGS1MO", "DGS3MO", "DGS6MO"]
     def fetch(*, series_id, **kwargs):
@@ -44,5 +44,25 @@ def test_fred_keeps_observations_regardless_of_rate_sign(monkeypatch, values):
         assert result.is_empty()
     else:
         assert result["date"].to_list() == [date(2025, 1, 2)]
+        # on = SOFR, else EFFR, else DGS1MO; every rate is a decimal, not percent.
         expected = next(value for value in values[:3] if value is not None) / 100
         assert result["on"][0] == pytest.approx(expected)
+        assert result.columns == ["date", "on", "sofr", "effr", "dgs1mo", "dgs3mo", "dgs6mo"]
+        assert result.row(0)[2:] == pytest.approx([None if value is None else value / 100 for value in values])
+
+
+def test_treasury_curve_joins_series_as_decimals(monkeypatch):
+    days = [date(2025, 1, 2), date(2025, 1, 3)]
+    def fetch(*, api_key, series_id, start, end):
+        assert (start, end) == (date(2025, 1, 2), date(2025, 1, 3))
+        value = rates.TREASURY_SERIES[series_id]  # maturity in years, as a recognisable test yield in percent
+        rows = days if series_id != "DGS7" else days[:1]
+        return pl.DataFrame({"date": rows, series_id: [value] * len(rows)}, schema={"date": pl.Date, series_id: pl.Float64})
+    monkeypatch.setattr(rates, "_fetch_fred_series", fetch)
+    monkeypatch.setattr(rates.FREDClient, "api_key", staticmethod(lambda: "local-test-placeholder"))
+    curve = rates.load_fred_treasury_curve.__wrapped__("2025-01-02", "2025-01-03")
+    assert curve.columns == ["date", *rates.TREASURY_SERIES]
+    assert curve["date"].to_list() == days
+    for series_id, years in rates.TREASURY_SERIES.items():
+        assert curve[series_id][0] == pytest.approx(years / 100)
+    assert curve["DGS7"][1] is None   # missing observations stay null

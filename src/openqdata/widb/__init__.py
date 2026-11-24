@@ -14,6 +14,8 @@ Key entry points:
 from openqdata import env, SubDir, Context, version#NOQA
 from openqdata.widb.client import WIDBClient, interpolate_zero_curve
 
+__all__ = ["WIDBClient", "interpolate_zero_curve"]
+
 _locations_widb = WIDBClient.locations
 
 class _cli_defaults:

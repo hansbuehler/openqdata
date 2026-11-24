@@ -45,7 +45,7 @@ from cdxcore.uniquehash import named_unique_filename48_8
 from cdxcore.util import fmt_date, fmt_list, verify_inp
 from cdxcore.verbose import Context
 
-from openqdata.arbfree.arbfree import MkArbFree
+from openqdata.arbfree.arbfree import ArbFreePricer, MkArbFree
 from openqdata.utils.pd import create_empty_df, restore_object_strings, verify_schema
 from openqdata.widb.day import (
     _GREEK_CALC_EPS,
@@ -82,6 +82,112 @@ SCHEMA_ARB_FREE_DAY_SURFACE = SCHEMA_ARB_FREE_DAY_EXPIRY | {
 }
 """ Fields and their types when arbitrage mode is ``"surface"``. """
 
+
+
+def _market_groups(ticker: str, d: dt.date, data: pd.DataFrame):
+    """Split enriched rows into per-expiry frames and pure quote arrays, sorted by expiry id."""
+    expiry_ids        = data["expiry_id"].to_numpy()
+    unique_expiry_ids = np.unique(expiry_ids)
+    grouped_frames: list[pd.DataFrame] = []
+    expiries_d : list[dt.date] = []
+    is_ams : list[bool] = []
+    expiries: list[float] = []
+    strikes: list[np.ndarray] = []
+    bids: list[np.ndarray] = []
+    asks: list[np.ndarray] = []
+
+    assert data[data['pure_ask_price']<=data['pure_bid_price']].empty, f"{ticker} {d}: found {len(data[data['pure_ask_price']<=data['pure_bid_price']])} options with ask price below or equal to bid price. These options should have been filtered out by the expiry filter. Please check the enriched day data for details."
+
+    for expiry_id in unique_expiry_ids:
+        group = data.loc[expiry_ids == expiry_id].sort_values("pure_strike", kind="stable").reset_index(drop=True)
+        grouped_frames.append(group)
+        expiries.append(float(group["tte_y"].iloc[0]))
+        expiries_d.append(group["expiry"].iloc[0])
+        is_ams.append(group["is_am"].iloc[0])
+        strikes.append(group["pure_strike"].to_numpy(dtype=np.float64))
+        bids.append(group["pure_bid_price"].to_numpy(dtype=np.float64))
+        asks.append(group["pure_ask_price"].to_numpy(dtype=np.float64))
+
+    if len(expiries) > 1 and np.min( np.diff(expiries) ) <= 0:
+        text = ""
+        for xid, expiry, date, is_am, ks in zip(unique_expiry_ids, expiries, expiries_d, is_ams, strikes, strict=True):
+            text += f"Expiry ID {xid} has expiry {expiry} on date {date} (AM: {is_am}) with {len(ks)} strikes\n"
+        warnings.warn("*** Error:\n"+text)
+        assert np.min( np.diff(expiries) ) > 0, f"{ticker} {d}: expiries are expected to be strictly increasing."
+    return unique_expiry_ids, grouped_frames, np.asarray(expiries, dtype=np.float64), strikes, bids, asks
+
+
+def fit_model(ticker: str, d: dt.date, data: pd.DataFrame, mk_arb_free: MkArbFree, verbose: Context = Context.quiet) -> dict:
+    """Fit ``mk_arb_free`` to enriched rows and return the model with its fit statistics.
+
+    Returns a dictionary suitable for HDF5 storage:
+
+    * ``empty``: whether no expiry could be fitted (then ``model`` is absent).
+    * ``model``: :meth:`ArbFreePricer.to_dict`; restore with :meth:`ArbFreePricer.from_dict`.
+    * ``stats``: fit statistics on all input quotes, including strikes the fitter masked:
+      ``num_options``, ``num_input_expiries``, ``num_expiries``, ``dropped_expiry_ids``,
+      ``num_outside`` and ``fraction_outside`` (outside bid/ask), ``mean_excess`` and ``median_excess``
+      (conditional on being outside, in half-spreads), ``run_time_expiry`` and ``run_time_surface`` (seconds).
+    """
+    unique_expiry_ids, _, expiries, strikes, bids, asks = _market_groups(ticker, d, data)
+    model = mk_arb_free(expiries=expiries, strikes=strikes, bids=bids, asks=asks,
+                        message_context=lambda: f"{ticker} {d}", verbose=verbose)
+    kept = [] if model.input_index is None else [int(i) for i in model.input_index]
+    stats = dict(
+        num_options        = int(sum(len(k) for k in strikes)),
+        num_input_expiries = int(len(expiries)),
+        num_expiries       = int(len(model.expiries)),
+        dropped_expiry_ids = np.asarray([unique_expiry_ids[i] for i in range(len(expiries)) if i not in kept], dtype=np.int64),
+        run_time_expiry    = float(model.run_time_expiry or 0.),
+        run_time_surface   = float(model.run_time_surface or 0.),
+    )
+    if len(model.expiries) == 0:
+        return dict(empty=True, stats=stats | dict(num_outside=0, fraction_outside=0., mean_excess=0., median_excess=0.))
+    fit = model.compute_market_fit(expiries=expiries, strikes=strikes, bids=bids, asks=asks, and_vols=False)
+    errors = np.concatenate(fit.fit_errs)
+    stats |= dict(num_outside=int((errors > 0.).sum()), fraction_outside=float(fit.pcnt_fit),
+                  mean_excess=float(fit.mean_err), median_excess=float(fit.median_err))
+    return dict(empty=False, model=model.to_dict(), stats=stats)
+
+
+def _model_uid(ticker, d, raw_day_filter, expiry_filter, mk_arb_free) -> str:
+    return (
+        f"model/{named_unique_filename48_8(f'{str(expiry_filter)},{str(raw_day_filter)},{str(mk_arb_free)}', expiry_filter, raw_day_filter, mk_arb_free)}"
+        f"/{ticker}/{fmt_date(d)}"
+    )
+
+@_processing(fmt=SubDir.PYTREE_HDF5).cache(
+    "0.1",
+    dependencies=[enrich_day, MkArbFree],
+    uid=_model_uid,
+    exclude_args=["verbose", "enriched_data", "raise_if_bad_day", "refresh_cache"],
+)
+def arb_free_model_day(
+    ticker: str,
+    d: dt.date,
+    enriched_data: pd.DataFrame | None = None,
+    *,
+    raw_day_filter: RawDayFilter = RawDayFilter(),
+    expiry_filter: ExpiryFilter = ExpiryFilter(),
+    mk_arb_free: MkArbFree = MkArbFree(),
+    override_cache_mode: CacheMode | None = None,
+    raise_if_bad_day: bool = True,
+    verbose: Context = Context.all,
+) -> dict:
+    """
+    Fitted arbitrage-free model and fit statistics for the full cleaned book of one WIDB day.
+
+    This is the cached fit behind :func:`mk_arb_free_day`. See :func:`fit_model` for the returned
+    dictionary; ``ArbFreePricer.from_dict(result["model"])`` restores the pricer.
+    """
+    if enriched_data is None:
+        enriched_data = enrich_day(ticker, d, raw_day_filter=raw_day_filter, expiry_filter=expiry_filter,
+                                   override_cache_mode=override_cache_mode, raise_if_bad_day=raise_if_bad_day, verbose=verbose)
+    if enriched_data is None or enriched_data.empty:
+        return dict(empty=True, stats=dict(num_options=0, num_input_expiries=0, num_expiries=0,
+                                           dropped_expiry_ids=np.zeros((0,), dtype=np.int64), run_time_expiry=0., run_time_surface=0.,
+                                           num_outside=0, fraction_outside=0., mean_excess=0., median_excess=0.))
+    return fit_model(ticker, d, restore_object_strings(enriched_data, SCHEMA_ENRICHED_DAY), mk_arb_free, verbose)
 
 
 def _uid(ticker, d, raw_day_filter, expiry_filter, mk_arb_free) -> str:
@@ -164,47 +270,20 @@ def mk_arb_free_day(
     data = restore_object_strings(data, SCHEMA_ENRICHED_DAY)
     verify_schema(data, SCHEMA_ENRICHED_DAY, lambda: f"{ticker} {d}")
 
+    fitted = arb_free_model_day(ticker, d, enriched_data=data, raw_day_filter=raw_day_filter, expiry_filter=expiry_filter,
+                                mk_arb_free=mk_arb_free, override_cache_mode=override_cache_mode,
+                                raise_if_bad_day=raise_if_bad_day, verbose=verbose(1))
+    return fitted_rows(ticker, d, data, fitted, mode_surface=mode_surface, verbose=verbose)
+
+
+def fitted_rows(ticker: str, d: dt.date, data: pd.DataFrame, fitted: dict, *, mode_surface: bool, verbose: Context = Context.quiet) -> pd.DataFrame:
+    """Align a fitted model (see :func:`fit_model`) to the enriched rows it was fitted to."""
     tme = verbose.timer()
-    verbose.write(lambda: f"{ticker} {d}: Generating arb-free price surface.")
-
-    expiry_ids        = data["expiry_id"].to_numpy()
-    unique_expiry_ids = np.unique(expiry_ids)
-    grouped_frames: list[pd.DataFrame] = []
-    expiries_d : list[dt.date] = []
-    is_ams : list[bool] = []
-    expiries: list[float] = []
-    strikes: list[np.ndarray] = []
-    bids: list[np.ndarray] = []
-    asks: list[np.ndarray] = []
-
-    assert data[data['pure_ask_price']<=data['pure_bid_price']].empty, f"{ticker} {d}: found {len(data[data['pure_ask_price']<=data['pure_bid_price']])} options with ask price below or equal to bid price. These options should have been filtered out by the expiry filter. Please check the enriched day data for details."
-
-    for expiry_id in unique_expiry_ids:
-        group = data.loc[expiry_ids == expiry_id].sort_values("pure_strike", kind="stable").reset_index(drop=True)
-        grouped_frames.append(group)
-        expiries.append(float(group["tte_y"].iloc[0]))
-        expiries_d.append(group["expiry"].iloc[0])
-        is_ams.append(group["is_am"].iloc[0])
-        strikes.append(group["pure_strike"].to_numpy(dtype=np.float64))
-        bids.append(group["pure_bid_price"].to_numpy(dtype=np.float64))
-        asks.append(group["pure_ask_price"].to_numpy(dtype=np.float64))
-
-    assert np.min( np.diff(unique_expiry_ids) ) > 0, f"{ticker} {d}: expiry ids are expected to be strictly increasing. Found non-increasing expiry ids: {fmt_list(unique_expiry_ids)}."
-    if np.min( np.diff(expiries) ) <= 0:
-        text = ""
-        for xid, expiry, date, is_am, ks in zip(unique_expiry_ids, expiries, expiries_d, is_ams, strikes, strict=True):
-            text += f"Expiry ID {xid} has expiry {expiry} on date {date} (AM: {is_am}) with {len(ks)} strikes\n"
-        warnings.warn("*** Error:\n"+text)
-        assert np.min( np.diff(expiries) ) > 0, f"{ticker} {d}: expiries are expected to be strictly increasing."
-
-    arb_result = mk_arb_free(
-        expiries=np.asarray(expiries, dtype=np.float64),
-        strikes=strikes,
-        bids=bids,
-        asks=asks,
-        message_context=lambda: f"{ticker} {d}",
-        verbose=verbose(1),
-    )
+    expected_schema = SCHEMA_ARB_FREE_DAY_SURFACE if mode_surface else SCHEMA_ARB_FREE_DAY_EXPIRY
+    if fitted["empty"]:
+        return create_empty_df(expected_schema)
+    arb_result = ArbFreePricer.from_dict(fitted["model"])
+    unique_expiry_ids, grouped_frames, _, _, _, _ = _market_groups(ticker, d, data)
 
     if len(arb_result.expiries) == 0:
         verbose.write(lambda: f"{ticker} {d}: MkArbFree dropped all expiries. This took {tme}.")
@@ -311,12 +390,14 @@ from openqdata.widb import _cli_defaults
 @click.command()
 @click.argument("tickers", nargs=-1, required=True)
 @click.option("--period",nargs=2, type=click.DateTime(formats=["%Y-%m-%d"]), default=_cli_defaults.period, metavar="START END", help="Period YYYY-MM-DD YYYY-MM-DD")
-@click.option('--halfdays', is_flag=True, help="Include half days")
+@click.option('--population', type=click.Choice(["all", "flt"]), default="all", show_default=True,
+              help="'all': fit the full cleaned book. 'flt': fit the eligible-option selection (at most 1,000 options; much faster)")
+@click.option('--smoothness', type=float, default=None, help="SANOS smoothness eta (e.g. 0.1, 0.25); omit or 0 for the linear surface")
+@click.option('--timeout-seconds', 'timeout_seconds', type=float, default=MkArbFree.timeout_seconds, show_default=True, help="Solver time limit per fit")
+@click.option('--exclude-halfdays', 'exclude_halfdays', is_flag=True, help="Exclude NYSE early-close days (included by default)")
 @click.option('--workers', default=_cli_defaults.workers, help='Number of workers', type=int)
 @click.option('--threading', is_flag=True, help="Use only threading, no multiprocessing")
-@click.option('--refresh', is_flag=True, help="Refresh data (this will only refresh the top level files)")
-@click.option('--arb-warnings-off', is_flag=True, help="Turn off warnings about detected arbitrage opportunities in the data.")
-@click.option('--proceed', is_flag=True, help="Proceed upon encountering bad data.")
+@click.option('--refresh', is_flag=True, help="Recompute and overwrite existing fits")
 @click.option(
     "--no-arb-mode",
     "arb_mode",
@@ -325,57 +406,88 @@ from openqdata.widb import _cli_defaults
     show_default=True,
 )
 def main(tickers : list[str],
-        period : list[dt.datetime], 
-        halfdays : bool, 
-        workers : int, 
-        threading : bool, 
+        period : list[dt.datetime],
+        population : str,
+        smoothness : float | None,
+        timeout_seconds : float,
+        exclude_halfdays : bool,
+        workers : int,
+        threading : bool,
         refresh : bool,
-        arb_warnings_off : bool,
-        proceed : bool,
-        arb_mode : str
+        arb_mode : str,
         ):
+    """
+    Fit arbitrage-free surfaces for every business day of a period and store fitted rows, models and fit statistics.
 
+    Completed days are read from the cache, so an interrupted run resumes where it stopped.
+    A day that fails does not stop the run: every failure is reported at the end and the command exits with status 1.
+    """
     verify_inp( len(tickers) > 0, "At least one ticker must be specified")
     verify_inp( period is not None and len(period) == 2, "A start and end date must be specified")
+    verify_inp( timeout_seconds > 0., lambda: f"'timeout_seconds' must be positive, found {timeout_seconds}")
+
+    import sys
+    import traceback
 
     from cdxcore.jcpool import JCPool
 
     from openqdata.biz_calendar import DateRange, to_date
     from openqdata.pool import PoolConfig
-    from openqdata.widb.timeseries import OptionsFilter, build_time_series
+    from openqdata.widb.bad import BAD
+    from openqdata.widb.sanos import fit_sanos_day, fit_sanos_model_day
 
     start, end         = period
-    date_range         = DateRange(start=to_date(start), end=to_date(end), exclude_half_days=not halfdays)
+    date_range         = DateRange(start=to_date(start), end=to_date(end), exclude_half_days=exclude_halfdays)
     pool_config        = PoolConfig(num_workers=workers, threading=threading)
-    raw_day_filter     = RawDayFilter()   
+    raw_day_filter     = RawDayFilter()
     expiry_filter      = ExpiryFilter()
-    mk_arb_free        = MkArbFree(no_arb_mode=arb_mode)
-
-    dates              = date_range.get_business_days()
+    mk_arb_free        = MkArbFree(no_arb_mode=arb_mode, smoothness=smoothness, timeout_seconds=timeout_seconds)
+    cache_mode         = "update" if refresh else "on"
+    dates              = sorted( set(date_range.get_business_days()) - set(BAD.DAYS_ALL) )
 
     verbose = Context.all
-    verbose.write(lambda: f"Computing Arb-Free fits for tickers {fmt_list(tickers)} from {fmt_date(start)} to {fmt_date(end)} {'excluding' if date_range.exclude_half_days else 'including'} half days. Total business days: {len(dates)}.")
-    verbose.report(1,lambda: f"Arb-free config: {mk_arb_free}")
+    verbose.write(lambda: f"Computing '{population}' arb-free fits for tickers {fmt_list(tickers)} from {fmt_date(start)} to {fmt_date(end)} {'excluding' if date_range.exclude_half_days else 'including'} half days. Total business days: {len(dates)}.")
+    verbose.report(1,lambda: f"Arb-free config: {mk_arb_free}; solver time limit {timeout_seconds:g}s")
     verbose.report(1,lambda: f"Raw Day Filter: {raw_day_filter}")
     verbose.report(1,lambda: f"Expiry filter: {expiry_filter}")
     verbose.report(1,lambda: f"Pool config: {pool_config}")
-    
-    pool = JCPool(num_workers=pool_config.num_workers, threading=pool_config.threading)
 
-    for it, ticker in enumerate(tickers):  
-        def processing( *, ticker, d, mk_arb_free, raw_day_filter, expiry_filter, refresh ):
-            mk_arb_free_day( ticker=ticker, d=d, mk_arb_free=mk_arb_free, raw_day_filter=raw_day_filter, expiry_filter=expiry_filter, override_cache_mode="update" if refresh else "on", raise_if_bad_day=False, verbose=Context.quiet, cache_generate_only=True )
-            return 0
+    pool = JCPool(num_workers=pool_config.num_workers, threading=pool_config.threading)
+    failures : list[tuple[str, dt.date, str]] = []
+
+    for it, ticker in enumerate(tickers):
+        def processing( *, ticker, d ):
+            # Returns None on success, otherwise the error: one bad day must not stop the run.
+            try:
+                kwargs = dict(raw_day_filter=raw_day_filter, expiry_filter=expiry_filter, override_cache_mode=cache_mode,
+                              raise_if_bad_day=False, verbose=Context.quiet, cache_generate_only=True)
+                if population == "all":
+                    arb_free_model_day( ticker, d, mk_arb_free=mk_arb_free, **kwargs )
+                    mk_arb_free_day( ticker, d, mk_arb_free=mk_arb_free, **kwargs )
+                else:
+                    fit_sanos_model_day( ticker, d, mk_arb_free, **kwargs )
+                    fit_sanos_day( ticker, d, mk_arb_free, **kwargs )
+                return None
+            except Exception as error:
+                return f"{type(error).__name__}: {error}\n{traceback.format_exc()}"
 
         with verbose.write_t(lambda: f"\rProcessing ticker {it+1}/{len(tickers)} {ticker} from {fmt_date(date_range.start)} to {fmt_date(date_range.end)}:", end='') as tme:
             cnt = 0
-            for d, _ in pool.parallel( { d: pool.delayed(processing)(ticker=ticker, d=d, mk_arb_free=mk_arb_free, raw_day_filter=raw_day_filter, expiry_filter=expiry_filter, refresh=refresh) for d in dates } ):
+            for d, error in pool.parallel( { d: pool.delayed(processing)(ticker=ticker, d=d) for d in dates } ):
                 cnt += 1
+                if error is not None:
+                    failures.append((ticker, d, error))
+                    verbose.write(f"\r*** FAILED {ticker} {fmt_date(d)}: {error.splitlines()[0]}")
                 if tme.interval_test(1.):
-                    verbose.write(f"\rProcessing ticker {it+1}/{len(tickers)} '{ticker}' date {cnt}/{len(dates)} {fmt_date(d)}. So far this took {tme}...", end='')
+                    verbose.write(f"\rProcessing ticker {it+1}/{len(tickers)} '{ticker}' date {cnt}/{len(dates)} {fmt_date(d)}; {len(failures)} failed. So far this took {tme}...", end='')
             verbose.write(f"\rProcessed ticker {it+1}/{len(tickers)} '{ticker}' for all {len(dates)} dates. This took {tme}.")
 
-    verbose.write(f"All {len(tickers)} tickers processed.")
+    if failures:
+        verbose.write(f"*** {len(failures)} day(s) FAILED and have no fit:")
+        for ticker, d, error in failures:
+            verbose.write(f"*** {ticker} {fmt_date(d)}: {error}")
+        sys.exit(1)
+    verbose.write(f"All {len(tickers)} tickers processed without failures.")
 
 if __name__ == "__main__":
     main()

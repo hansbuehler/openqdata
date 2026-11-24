@@ -49,7 +49,7 @@ Public functions take keyword arguments as JSON through `--params`. Client metho
 ```sh
 python -m openqdata.fred.rates load_fred_rates \
     --params '{"start":"2022-01-01","end":"2022-02-01"}' \
-    --output /data/openqdata/runs/example/rates.parquet
+    --output /tmp/rates.parquet
 ```
 
 Outside test mode, this can download data. `--output` must be outside the Git working tree. Some modules, such as `openqdata.widb.day` and `openqdata.widb.arbfree`, have their own batch commands. Configuration dataclasses and numerical classes are Python APIs only.

@@ -23,8 +23,8 @@ All inputs use forward-normalized, undiscounted coordinates: the strike is `k = 
 |---|---|
 | `arbfree.MkArbFree` | Frozen configuration and fitter. Calling it with `expiries, strikes, bids, asks` returns an `ArbFreePricer`. |
 | `arbfree.ArbFreePricer` | The fitted surface: `price(...)`, `compute_market_fit(...)`, `interpolate_atm_vols(...)`, `to_dict()` / `from_dict()`. |
-| `sanos.SanosFitter`, `sanos_tools.SanosPricer` | Lower-level SANOS fitter and pricer, used by `MkArbFree` for smooth surfaces. |
-| `sanos_tools.SanosLPSolver` | LP backend: HiGHS simplex with a Clarabel fallback, time limits and density repair. |
+| `sanos.SanosFitter`, `sanos_tools.SanosPricer` | Stand-alone SANOS fitter and pricer on a fixed model grid. |
+| `sanos_tools.SanosLPSolver` | LP backend with time limits and density repair. Linear fits use HiGHS simplex and fall back to Clarabel; smooth surface fits use Clarabel directly. If a solver stops early, its last iterate is accepted only when it verifiably satisfies every constraint. |
 | `sanos_jax.fit_dlvsqs` | Optional JAX fitter (install `openqdata[jax]`; see `openqdata.jax`). |
 | `tridiag.solve_sanos_tridiagonal` | Banded solver for SANOS transition operators. |
 
@@ -37,12 +37,12 @@ Along the way it extends the strike boundaries and can mask strikes that cannot 
 
 | Parameter | Default | Meaning |
 |---|---|---|
-| `smoothness` | `None` | `None`/`0` for linear; for example `0.1` or `0.25` for SANOS. |
+| `smoothness` | `None` | `None` for linear (`0` is converted to `None`); for example `0.1` or `0.25` for SANOS. |
 | `surface_expiry_linear` | `True` | Keep the per-expiry step linear when fitting a smooth surface. |
 | `mid_fit_weight` | `0.1` | 1 fits mids only; 0 only penalizes distance outside bid/ask. |
 | `min_half_spread` | `1e-4` | Spread floor for weighting and error statistics, in normalized units. |
 | `min_dlv`, `max_dlv` | `None` | Optional bounds on discrete local volatility. |
-| `timeout_seconds` | `300` | Solver time limit. It is excluded from the cache key. |
+| `timeout_seconds` | `300` | Solver time limit per fit, in seconds. It is excluded from the cache key. |
 
 ## Example
 

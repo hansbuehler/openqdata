@@ -1,7 +1,6 @@
 from datetime import date
 from types import SimpleNamespace
 
-import polars as pl
 import pytest
 
 from openqdata.massive import MassiveClient

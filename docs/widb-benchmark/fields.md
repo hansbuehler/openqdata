@@ -1,6 +1,6 @@
 # Fitted rows and saved model fields
 
-This page describes the [WIDB benchmark data](pipeline.md): the daily rows, which hold the cleaned quotes and the interpolated prices, and the saved `ArbFreePricer`, which is the interpolating surface itself. A daily observation row pairs a call and a put at the same strike, expiry, settlement and exercise style; it does not represent two independent calibration targets. The six labels distinguish the Everything (`all`) and selected (`flt`) calibration populations at smoothness 0, 0.1 and 0.25. The source configuration and saved model, rather than the filename alone, determine the fitting settings.
+This page describes the [WIDB benchmark data](pipeline.md): the daily rows, which hold the cleaned quotes and the interpolated prices, and the saved `ArbFreePricer`, which is the interpolating surface itself. A daily observation row pairs a call and a put at the same strike, expiry, settlement and exercise style; it does not represent two independent calibration targets. The populations are the full cleaned book (`all`) and the 1,000-option selection (`flt`), each at smoothness 0, 0.1 or 0.25.
 
 The raw, enriched and fitted schemas are cumulative. The declarations in [day.py](../../src/openqdata/widb/day.py) (`SCHEMA_RAW_DAY`, `SCHEMA_ENRICHED_DAY`) and [arbfree.py](../../src/openqdata/widb/arbfree.py) (`SCHEMA_ARB_FREE_DAY_EXPIRY`, `SCHEMA_ARB_FREE_DAY_SURFACE`) define the column names and dtypes. Unless noted otherwise, numerical row fields are `float32`; identifiers are `int32`, flags are Boolean, dates are stored as `datetime64[ms]`, and ticker/symbol fields are strings represented by pandas object columns.
 
@@ -18,8 +18,8 @@ The raw, enriched and fitted schemas are cumulative. The declarations in [day.py
 | `bdte` | NYSE business days to expiry, reduced by 0.8 for AM settlement and floored at zero; fractional values are intentional. |
 | `tte_y` | Business-year maturity, `bdte / 252`; not calendar days divided by 365. There is no separate stored calendar-DTE column in these daily schemas. |
 | `fwd_ref` | Provider reference forward, in underlying price units; distinct from the estimated forward actually used to fit. |
-| `fwd` | Implied forward estimated across eligible put/call pairs in the expiry, in underlying price units. |
-| `df` | Discount factor to expiry, interpolated from the provider zero curve; dimensionless. |
+| `fwd` | Implied forward from put-call parity, in underlying price units: the inverse-spread-weighted parity forward, clipped into the common window of all strikes' call and put-parity bands when such a window exists. |
+| `df` | Discount factor to expiry; dimensionless. Interpolated from the provider zero curve, except for expiries at least 126 business days out whose quotes no forward can reconcile at that value: there it is moved just inside the range implied by put-call parity. |
 | `nms` | Fixed-scale normalized log-moneyness, `NMS5.to_nms(strike/fwd, tte_y)`, using scale `log(1.1)` and five-business-day regularization. |
 | `nms_atm` | The same NMS5 transformation using the expiry's interpolated ATM quote volatility in its maturity-dependent term. This is the eligibility-window field; the count cap ranks by `abs(nms)`. |
 
@@ -52,7 +52,7 @@ Let `F = fwd`, `D = df`, and `k = strike/F`. A normalized call price is `c = C/(
 | `pure_bid_theta`, `pure_ask_theta` | Corresponding normalized Black–Scholes derivative with respect to remaining year fraction, holding volatility fixed. The library uses positive time-to-maturity theta, not negative calendar-time decay. |
 | `pure_bid_dk`, `pure_ask_dk` | Corresponding Black–Scholes derivatives with respect to normalized strike `k`. |
 
-The reference-call midpoint lies halfway between the higher call-equivalent bid and lower call-equivalent ask; its spread is the smaller original call/put spread. It need not be the actual intersection of the two quote intervals. See [reference quotes versus original markets](fit-quality.md#reference-quotes-versus-original-markets) for the separate original-market evaluation and treatment of inverted pairs.
+The reference-call midpoint lies halfway between the higher call-equivalent bid and lower call-equivalent ask; its spread is the smaller original call/put spread. It need not be the actual intersection of the two quote intervals. See [reference quotes versus original markets](fit-quality.md#measures) for the separate original-market evaluation and treatment of inverted pairs.
 
 ### Fitted row fields
 
@@ -70,11 +70,11 @@ The native-coordinate fitted call price is `df*fwd*pure_fitX_price`; the fitted 
 
 Generic `filter_options_day` output can additionally apply `OptionsFilter(normalize=True)`. That removes `spot`, adds the original close as `spot_ref` and the return `spot_ret = spot/spot_prev - 1`, and divides `spot_prev`, `strike`, `fwd`, `call_bid`, `call_ask` and all four `mkt_*` quote columns by the current spot. `fwd_ref` remains in its original units. All `pure_*` fields remain unchanged. `fit_sanos_day` selects with `normalize=False`, retaining native price units; do not confuse spot-normalized time-series output with these fitted caches. See [the output-normalization setting](pipeline.md#3-separate-eligible-option-filter-and-1000-row-cap).
 
-Packed time series add `is_valid` to distinguish real rows from padded slots. It is a packing mask, separate from `mask_arb_free`. Per-day fit statistics such as coverage, excess and runtime live in reports rather than being replicated as option-row columns.
+Packed time series add `is_valid` to distinguish real rows from padded slots. It is a packing mask, separate from `mask_arb_free`. Per-day fit statistics (coverage, excess, run times, dropped expiries) are cached with the model; see [the batch command](pipeline.md#batch-command-stored-models-and-statistics).
 
 ### Saved model parameters
 
-A saved model is `ArbFreePricer.to_dict()`, typically written as HDF5. Reload it with `ArbFreePricer.from_dict` (see [the toolkit](../arbfree.md#saving-and-reloading)); optional fields are encoded for HDF5 and should not be interpreted by reading sentinel strings directly. The model uses normalized strikes and prices; join its maturities to the daily rows to recover the corresponding expiry dates, forwards and discount factors.
+A saved model is `ArbFreePricer.to_dict()`, cached per day by `arb_free_model_day` (`all`) and `fit_sanos_model_day` (`flt`). Reload it with `ArbFreePricer.from_dict` (see [the toolkit](../arbfree.md#saving-and-reloading)); optional fields are encoded for HDF5 and should not be interpreted by reading sentinel strings directly. The model uses normalized strikes and prices; join its maturities to the daily rows to recover the corresponding expiry dates, forwards and discount factors.
 
 | Model field | Meaning |
 | --- | --- |
@@ -89,6 +89,6 @@ A saved model is `ArbFreePricer.to_dict()`, typically written as HDF5. Reload it
 | `xstrikes`, `xdensities` | Preliminary per-expiry support grids and calibrated probability weights. |
 | `mstrikes`, `mdensities` | Final surface support grids and calibrated probability weights, interpreted together with `smoothness` and `variances`. These weights are not pointwise density ordinates. |
 | `xix_to_mix` | Maps each preliminary support grid into its final surface grid; an expiry can use `None` when the grids coincide. |
-| `run_time_expiry`, `run_time_surface` | Recorded fitting times in seconds; exclude data preparation and independent auditing. |
+| `run_time_expiry`, `run_time_surface` | Fitting times in seconds, excluding data preparation. |
 
 DLV values are derived from the saved representation rather than stored in a separate daily DLV column. Fitted ATM implied volatilities come from `model.price(model.expiries[:, None], strikes=1.0, mode="surface", and_vols=True)`; the second return value holds them. `sqrt(model.variances / model.expiries)` gives the reference ATM volatilities instead.

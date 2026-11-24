@@ -16,10 +16,8 @@ from cdxcore.err import verify, verify_inp
 from cdxcore.jcpool import JCPool
 from cdxcore.util import fmt_date, fmt_digits
 from cdxcore.verbose import Context
-from cdxcore.version import version
 
-from openqdata import env
-from openqdata.biz_calendar import TZ_NY, prev_business_day
+from openqdata.biz_calendar import prev_business_day
 from openqdata.massive import MassiveClient
 from openqdata.massive.tickers.basics import get_listing_date
 from openqdata.tickers import SubDir, _locations_tickers
@@ -31,7 +29,7 @@ _history_cache = _locations_tickers
 
 
 @_history_cache(fmt=SubDir.POLARS_PARQUET).cache(
-    "0.1",
+    "0.2",
     uid=lambda ticker, start, end, min_cash_volume_m, min_num_trades: (
         f"filtered_history/m{min_cash_volume_m}_{min_num_trades}/{fmt_date(start)}_{fmt_date(end)}/{ticker}"
     ),
@@ -136,7 +134,8 @@ def ticker_filtered_history(
     )
 
     ticker_events.append({"date": end + timedelta(days=1), "ticker": ticker})
-    fetch_start = max(list_date, prev_business_day(start, count_start=True))
+    # Fetch from the previous business day so the first day in range has an overnight return.
+    fetch_start = max(list_date, ticker_events[0]["date"], prev_business_day(start))
     assert fetch_start >= ticker_events[0]["date"], (
         f"Internal: fetch_start {fetch_start} < first event {ticker_events[0]['date']}"
     )

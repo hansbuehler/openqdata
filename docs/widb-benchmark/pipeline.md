@@ -2,36 +2,21 @@
 
 ## Performance
 
-SPX, 5,151 trading days from 2005-01-03 to 2025-08-29 (early closes excluded). Every daily fit completed and passed an independent audit of its no-arbitrage constraints. `all` is every usable quote; `flt` is the selected book of at most 1,000 liquid, near-the-money options.
+The fit statistics of the benchmark data are produced by openqdata itself. After fitting with `python -m openqdata.widb.arbfree` ([below](#batch-command-stored-models-and-statistics)), this command reads every day's cached statistics and writes the summary table and the time series of daily fits:
 
-| Population | Smoothness η | Within bid/ask (mean daily) | Excess outside, in half-spreads (mean daily) | Median fit time |
-|---|---:|---:|---:|---:|
-| all | 0 (linear) | 97.9% | 0.37 | 6.5 s |
-| all | 0.1 | 97.7% | 0.28 | 9.8 s |
-| all | 0.25 | 94.1% | 0.62 | 9.8 s |
-| flt | 0 (linear) | 99.5% | 0.18 | 0.66 s |
-| flt | 0.1 | 99.1% | 0.35 | 1.2 s |
-| flt | 0.25 | 95.0% | 0.77 | 1.2 s |
+```sh
+python -m openqdata.widb.fitstats SPX --period 2005-01-03 2025-08-29 --out docs/figures
+```
 
-### Time series of daily fits, 2005–2025
+The table reports, for the full cleaned book (`all`) and the 1,000-option selection (`flt`) at smoothness 0, 0.1 and 0.25: the mean daily share of options within bid/ask, the excess of those outside in half-spreads, and the median fit time. See [interpolation quality](fit-quality.md) for the definitions and results.
 
-One value per trading day; columns are smoothness 0, 0.1 and 0.25. Rows: within bid/ask on the full book and on the filtered book, conditional mean and median excess outside bid/ask (in half-spreads), fit time, and the number of paired options fitted.
-
-**Surfaces fitted to all options** (`all`):
-
-![Time series of daily fits to all options](../figures/sanos-all-population-comparison.png)
-
-**Surfaces fitted to the 1,000 filtered options** (`flt`):
-
-![Time series of daily fits to the filtered options](../figures/sanos-flt-population-comparison.png)
-
-Coverage is measured against the constructed reference call quotes the fitter calibrates to. The excess is averaged over the options outside bid/ask only. Fit time is the solver time for one day's surface. The [interpolation quality](fit-quality.md) page has the daily graphs, the comparison against the original call and put markets, and solver statistics.
+> **The 1,000-option selection exists only to make fitting fast.** It is not a data-quality filter: `all` is the complete cleaned book and the reference population.
 
 ## What the data contain
 
 The WIDB benchmark data are **cleaned market data with an arbitrage-free interpolation**. For each day, the pipeline produces the following:
 
-- **Cleaned quotes.** Daily [WIDB](../connectors/widb.md) option books with bad data removed, calls and puts paired, implied forwards estimated, and expiries validated. They come in two populations: every usable quote (`all`), and a selected book of liquid, near-the-money options (`flt`).
+- **Cleaned quotes.** Daily [WIDB](../connectors/widb.md) option books with bad data removed, calls and puts paired, implied forwards estimated, and expiries validated. They come in two populations: every usable quote (`all`), and a selection of at most 1,000 liquid, near-the-money options (`flt`) that exists only to make fitting fast.
 - **An arbitrage-free interpolation.** A SANOS surface, fitted with the [arbfree toolkit](../arbfree.md), that stays inside bid/ask wherever possible. It prices any strike and maturity without static arbitrage.
 
 The [interpolation quality](fit-quality.md) page reports how closely these surfaces match the quotes, and the [field reference](fields.md) documents the outputs. WRDS/OptionMetrics observations and every cache fitted from them are **licensed data**. Keep them outside Git.
@@ -93,7 +78,8 @@ Business-day maturity uses the NYSE calendar, with 0.8 business days subtracted 
 |---|---|
 | `num_min_either_traded` | **10 distinct strike rows per expiry** with positive call **or** put volume. |
 | `num_min_both_traded` | **4 distinct strike rows per expiry** with positive call **and** put volume. |
-| Implied forward | Estimate from put-call parity using inverse-spread weights on strikes where both sides traded. Drop an expiry if its discounted implied forward is below `1e-6`. |
+| Discount factor | From the OptionMetrics zero curve. For expiries at least 126 business days (about six months) out, if no single forward reconciles every strike at that discount factor, it is moved just inside the range of discount factors for which one does (`consistent_discount_factor`); the quotes' own parity rate replaces the zero curve only as far as needed. Shorter expiries keep the zero-curve discount factor. |
+| Implied forward | Each strike's put-call parity bounds the discounted forward to `[C_bid − P_ask + DF·K, C_ask − P_bid + DF·K]`. Start from the inverse-spread-weighted mean of these bands' midpoints over strikes where both sides traded, with weights `1/max(spread, 0.001)`. If all strikes' bands overlap, clip it into their intersection (`consistent_forward`), so that every strike's call and put-parity quotes are consistent. If they don't overlap, no forward reconciles every strike and the weighted estimate is kept. Drop an expiry if its discounted implied forward is below `1e-6`. |
 | Synthetic prices | Combine market calls with put-call-parity synthetic calls; remove nonpositive synthetic bid/ask or unusably small spreads. |
 | `min_pure_spread` | **1e-6**, in pure-price units. The equivalent synthetic-call spread check is scaled by the discounted forward. |
 | `min_implied_vol`, `max_implied_vol` | **0.01, 5.0**: bounded implied-volatility inversion, corresponding to 1%–500% annualized volatility. Remove boundary solutions that cannot reprice the quote within tolerance. |
@@ -125,6 +111,8 @@ Source: [WIDB arbfree adapter](../../src/openqdata/widb/arbfree.py), [MkArbFree 
 
 ## 3. Separate eligible-option filter and 1,000-row cap
 
+This selection is a **speed measure**: fitting 1,000 options instead of the full book of up to about 10,000 makes each daily fit roughly eight to ten times faster. The cleaning in stages 1 and 2 already removes bad data; this stage does not.
+
 `OptionsFilter()` acts on the cleaned/enriched rows, usually after the initial linear fit. Its order is: maturity and optional cash normalization → NMS5 → volume/open interest → optional AM exclusion → minimum rows per expiry → count cap.
 
 | Parameter | Default / effect |
@@ -148,13 +136,46 @@ Source: [options_filter.py](../../src/openqdata/widb/options_filter.py).
 
 ## 4. Final surface and fit statistics
 
-Choose smoothness explicitly: **0** for the linear surface, **0.1** or **0.25** for the smooth SANOS surface. The class default is `smoothness=None`, also linear; the data pipeline does not add a 0.25 fit automatically. With `surface_expiry_linear=True` (default), the initial per-expiry step stays linear when fitting a smooth surface.
+Choose smoothness explicitly: `None` (the default; `0` is the same) for the linear surface, **0.1** or **0.25** for the smooth SANOS surface. With `surface_expiry_linear=True` (default), the initial per-expiry step stays linear when fitting a smooth surface.
 
-Other defaults are `mid_fit_weight=0.1`, `min_half_spread=1e-4`, and no DLV floor/cap (`min_dlv=None`, `max_dlv=None`). Active quotes receive equal user weights, with the existing half-spread normalization. The package solver defaults to HiGHS simplex with Clarabel fallback; `timeout_seconds=300` is the class default. The [fit-quality runs](fit-quality.md) explicitly used 600-second attempts, 3,000-second retries and an audited solver adapter; those settings are not library defaults.
+Other defaults are `mid_fit_weight=0.1`, `min_half_spread=1e-4`, and no DLV floor/cap (`min_dlv=None`, `max_dlv=None`). Active quotes receive equal user weights, with the existing half-spread normalization. The solver is HiGHS simplex with a Clarabel fallback; `timeout_seconds=300` is the default time limit per fit.
 
-Evaluate with `compute_market_fit(..., and_vols=False)` on the **entire chosen input population**, omitting `masks` to include internally masked rows. `pcnt_fit` is the **fraction outside** bid/ask, despite its name. `mean_err` and `median_err` are conditional on being outside, in half-spread units with the `min_half_spread` floor; zero-excess days have zero conditional statistics. A feasible model can still fit quotes poorly. Stored model fields `input_index` and `masks` explain the active objective population.
+`compute_market_fit(..., and_vols=False)` evaluates a model on quotes. `pcnt_fit` is the **fraction outside** bid/ask, despite its name. `mean_err` and `median_err` are conditional on being outside, in half-spread units with the `min_half_spread` floor; zero-excess days have zero conditional statistics. A feasible model can still fit quotes poorly.
 
-The [historical SPX results](fit-quality.md) include daily within-bid/ask, conditional excess and recorded fit-time plots. They evaluate both the Everything model and filtered model on identical selected quotes, and separately retain the full-book statistics. Their independent post-repair certificates check density bounds, mass, first moment, full-range calendar and original quote/slack constraints. The permitted absolute tolerance is 1e-5, trying 1e-7 first; this extra audit/recovery layer belongs to the recorded runs, not to `OptionsFilter`.
+### Batch command, stored models and statistics
+
+`python -m openqdata.widb.arbfree` fits every business day of a period and caches three things per day: the fitted rows, the fitted model, and its fit statistics.
+
+```sh
+python -m openqdata.widb.arbfree SPX --period 2005-01-03 2025-08-29 --workers 12                                       # all, linear
+python -m openqdata.widb.arbfree SPX --period 2005-01-03 2025-08-29 --workers 12 --smoothness 0.1                      # all, eta = 0.1
+python -m openqdata.widb.arbfree SPX --period 2005-01-03 2025-08-29 --workers 12 --population flt --smoothness 0.25    # 1,000-option selection
+```
+
+- `--population all` (default) fits the full cleaned book; `--population flt` fits the eligible-option selection of section 3.
+- `--smoothness` is the SANOS smoothness; omit it (or pass 0) for the linear surface. `--timeout-seconds` sets the solver limit per fit.
+- NYSE early-close days are included unless `--exclude-halfdays` is given.
+- Completed days are read from the cache, so an interrupted run resumes where it stopped. A day that fails does not stop the run; every failed day is listed at the end and the command exits with status 1.
+
+Read the results back through the same cached functions:
+
+```python
+from datetime import date
+from openqdata.arbfree.arbfree import ArbFreePricer, MkArbFree
+from openqdata.widb.arbfree import arb_free_model_day, mk_arb_free_day
+from openqdata.widb.sanos import fit_sanos_day, fit_sanos_model_day
+
+config, d = MkArbFree(smoothness=0.1), date(2025, 8, 28)
+fitted = arb_free_model_day("SPX", d, mk_arb_free=config, override_cache_mode="cacheonly")     # all
+model = ArbFreePricer.from_dict(fitted["model"])
+stats = fitted["stats"]            # num_options, fraction_outside, mean_excess, median_excess, run times, dropped_expiry_ids
+rows = mk_arb_free_day("SPX", d, mk_arb_free=config, override_cache_mode="cacheonly")
+
+fitted_flt = fit_sanos_model_day("SPX", d, config, override_cache_mode="cacheonly")            # flt
+rows_flt = fit_sanos_day("SPX", d, config, override_cache_mode="cacheonly")
+```
+
+`stats` is computed on every input quote of the fitted population, including strikes the fitter masked: `fraction_outside` is the share outside bid/ask, and `mean_excess` / `median_excess` are conditional on being outside, in half-spreads.
 
 ## 5. Python example: clean, fit linearly, select, then smooth
 
@@ -177,7 +198,7 @@ from openqdata.widb.options_filter import OptionsFilter, filter_options_day
 ticker, day = "SPX", date(2025, 1, 3)
 raw_filter = RawDayFilter()               # bid > 0.011; raw quality rules
 expiry_filter = ExpiryFilter()           # expiry-level 10/4 traded-strike rules
-linear_config = MkArbFree(smoothness=None, timeout_seconds=600)
+linear_config = MkArbFree()
 eligible_filter = OptionsFilter(normalize=False)  # separate eligibility + 1,000 cap
 
 raw = collect_raw_day(ticker, day, raw_filter, verbose=Context.quiet)
@@ -210,7 +231,7 @@ def fit_surface(frame: pd.DataFrame, smoothness: float):
         asks=[g.pure_ask_price.to_numpy(float) for g in groups],
     )
     model = MkArbFree(
-        smoothness=smoothness, surface_expiry_linear=True, timeout_seconds=600,
+        smoothness=smoothness, surface_expiry_linear=True,
     )(**market, verbose=Context.quiet)
     fit = model.compute_market_fit(**market, and_vols=False)
     return model, fit
@@ -270,24 +291,6 @@ series = build_time_series(
 
 This packs the **linearly fitted and selected observations**. With `override_cache_mode="off"`, daily frames are recomputed and packed in memory; no processed-cache files are required. It does not pack the additional smooth `models` created above. Array width is the largest selected day in the requested range, up to the configured cap. Use `series["is_valid"]` to exclude zero-padded slots; it is a padding mask, distinct from the fitter's `mask_arb_free`. For smooth post-filter models over a date range, repeat the explicit selected-surface fit above per date and retain each model and its population statistics separately.
 
-`table_of_time_series(series)` summarizes the packed arrays. For 62 SPX days in early 2025, with `MkArbFree(no_arb_mode="expiry")` and cash-unit output (`OptionsFilter(normalize=False)`), it reports the following (abridged):
-
-| Field | Shape | Dtype | Mean | Min | Max |
-| --- | --- | --- | --- | --- | --- |
-| is_valid | (62, 1000) | bool | 1 | 1 | 1 |
-| spot | (62, 1) | float32 | 6249 | 5936 | 6502 |
-| strike | (62, 1000) | float32 | 6287 | 4000 | 1.1e+04 |
-| bdte | (62, 1000) | float32 | 57.16 | 1 | 639.2 |
-| tte_y | (62, 1000) | float32 | 0.2268 | 0.003968 | 2.537 |
-| df | (62, 1000) | float32 | 0.9902 | 0.9001 | 0.9999 |
-| fwd | (62, 1000) | float32 | 6298 | 5935 | 6943 |
-| nms | (62, 1000) | float32 | -0.04815 | -3.944 | 3.536 |
-| bid_vol / ask_vol | (62, 1000) | float32 | 0.1385 / 0.1393 | 0.06905 | 0.2944 |
-| pure_strike | (62, 1000) | float32 | 0.9982 | 0.5878 | 1.71 |
-| pure_bid_price / pure_ask_price | (62, 1000) | float32 | 0.02569 / 0.0258 | 0.000327 | 0.4281 |
-| pure_fit1_price | (62, 1000) | float32 | 0.02574 | 0.0003361 | 0.4278 |
-| mask_arb_free | (62, 1000) | bool | 0.8556 | 0 | 1 |
-
-All 54 fields together take 11.8 MB. The packed dictionary is written efficiently as HDF5. See the [field reference](fields.md) for every column.
+`table_of_time_series(series)` prints shape, dtype, size and simple statistics of every packed field. See the [field reference](fields.md) for every column.
 
 Source: [timeseries.py](../../src/openqdata/widb/timeseries.py), [offline pipeline tests](../development.md).

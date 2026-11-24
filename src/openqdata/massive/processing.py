@@ -13,7 +13,7 @@ Function in this file:
 * :func:`align_trades_to_quotes` matches each quote to a nearby valid trade based on price and timestamp criteria.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date
 
 import numpy as np

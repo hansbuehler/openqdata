@@ -21,17 +21,13 @@ from enum import IntEnum
 
 import numpy as np
 import polars as pl
-from cdxcore.err import verify
-from cdxcore.jcpool import SubDir
 from cdxcore.pretty import PrettyObject
-from cdxcore.subdir import Context, SubDir, version
 from cdxcore.util import fmt_date
 
 from openqdata.biz_calendar import (
     DateRange,
     get_business_days,
     next_business_day,
-    prev_business_day,
 )
 from openqdata.massive import MassiveClient
 from openqdata.tickers import Context, SubDir, _locations_tickers, version
@@ -172,7 +168,7 @@ def has_splits(ticker: str, start: date, end: date) -> pl.DataFrame:
 
 
 @_locations_tickers(fmt=SubDir.POLARS_PARQUET).cache(
-    "0.2",
+    "0.3",
     dependencies=[
         MassiveClient.get_dividends,
         MassiveClient.get_splits,
@@ -349,7 +345,11 @@ def build_ticker_calendar(
         if "expiry_code" not in df.columns:
             df = df.with_columns(pl.lit(int(EXPIRY.NONE), dtype=pl.Int8).alias("expiry_code"))
         else:
-            df = df.with_columns(pl.col("expiry_code").cast(pl.Int8))
+            # dates contributed only by other sources (dividends, splits, ...) are not expiries
+            df = df.with_columns(pl.col("expiry_code").fill_null(int(EXPIRY.NONE)).cast(pl.Int8))
+
+        # providers may return corporate actions outside the requested range
+        df = df.filter(pl.col("date").is_between(start, end, closed="both"))
 
         # faster duplicate check than group_by len
         if df.select(pl.col("date").is_duplicated().any()).item():

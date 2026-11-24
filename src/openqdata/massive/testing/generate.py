@@ -6,7 +6,6 @@ python -m generate
 
 """
 
-import os
 
 from openqdata import env  # triggers construction of caches.
 from openqdata.massive.testing.scope import DATES, TICKERS

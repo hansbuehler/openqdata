@@ -8,7 +8,6 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-import numpy as np
 import pandas as pd
 from cdxcore.err import verify_inp
 from cdxcore.util import fmt_list

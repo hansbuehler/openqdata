@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import fields
 from pathlib import Path
 
@@ -51,11 +52,17 @@ def test_explicit_missing_config_is_an_error(clean_settings):
         Environment(clean_settings / "missing.toml")
 
 
-@pytest.mark.parametrize("content", ['[data]\ntraining="bad"\n', '[data]\nroot=4\n', '[data]\nroot=""\n'])
-def test_bad_config_is_rejected(clean_settings, content):
+@pytest.mark.parametrize("content,match", [
+    ('[data]\ntraining="bad"\n', r"Unknown \[data\] settings: \['training'\]"),
+    ('[data]\nroot=4\n', "root must be a non-empty path"),
+    ('[data]\nroot=""\n', "root must be a non-empty path"),
+    ('[data]\nraw="  "\n', "raw must be a non-empty path"),
+    ('data="flat"\n', r"The TOML \[data\] section must be a table"),
+])
+def test_bad_config_is_rejected(clean_settings, content, match):
     config = clean_settings / "openqdata.toml"
     config.write_text(content)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=match):
         Environment(config)
 
 
@@ -107,5 +114,5 @@ def test_invalid_test_mode(clean_settings, monkeypatch):
 @pytest.mark.parametrize("source", ["..", "../escape", "/absolute", ""])
 def test_source_names_cannot_escape_locations(source):
     from openqdata import env
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=f"^Invalid source subdirectory: '{re.escape(source)}'$"):
         env.locations(source)
