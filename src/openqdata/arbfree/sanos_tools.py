@@ -769,7 +769,7 @@ def _compute_market_fit( pricer : callable, min_half_spread : float,
                         asks : list[np.ndarray]|np.ndarray, *,
                         masks : list[np.ndarray]|np.ndarray|None = None,
                         and_vols : bool = True,
-                        eps_half_spread : float = 0.01 ) -> PrettyObject:
+                        ) -> PrettyObject:
     """
     Compute standardized fitting error stats
 
@@ -810,7 +810,7 @@ def _compute_market_fit( pricer : callable, min_half_spread : float,
         verify_inp( np.min( half_spread ) > 0, lambda : f"Expected all bid/ask spreads to be positive, but found minimum half spread {half_spread.min():.4g}" )
         half_spread        = np.maximum( half_spread, min_half_spread )
         r.fit_err          = (np.maximum( 0., r.fits - asks ) + np.maximum(0., bids - r.fits) ) / half_spread
-        bad_fit_mask       = r.fit_err > eps_half_spread
+        bad_fit_mask       = r.fit_err > 0.     # outside the actual bid/ask, as in the list version below
         r.pcnt_fit         = float(np.sum(bad_fit_mask)) / float(len(bad_fit_mask))
         r.mean_err         = np.mean(r.fit_err[bad_fit_mask] ) if np.any(bad_fit_mask) else 0.
         r.median_total_err = np.median(r.fit_err) 

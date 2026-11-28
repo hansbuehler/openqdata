@@ -86,7 +86,7 @@ def test_block_market_fit_counts_any_positive_error_as_miss(kind):
 
 
 @pytest.mark.parametrize("kind", ["arbfree", "sanos"])
-def test_vector_market_fit_ignores_errors_up_to_one_percent_of_half_spread(kind):
+def test_vector_market_fit_counts_every_price_outside_bid_ask(kind):
     pricer = _pricer(kind)
     result = pricer.compute_market_fit(np.full_like(FIT_STRIKES, EXPIRY), FIT_STRIKES, FIT_BIDS, FIT_ASKS,
                                        masks=FIT_MASK, and_vols=False)
@@ -94,10 +94,10 @@ def test_vector_market_fit_ignores_errors_up_to_one_percent_of_half_spread(kind)
     assert "fit_err" in result and "fit_errs" not in result and "fit_vols" not in result
     np.testing.assert_allclose(result.fits, np.where(FIT_MASK, FIT_PRICES, 0.), rtol=0., atol=1e-15)
     np.testing.assert_allclose(result.fit_err, FIT_ERRS, rtol=1e-6, atol=1e-12)
-    # Vector statistics use 'error > 0.01': the 0.005 miss is counted as a fit.
-    assert result.pcnt_fit == pytest.approx(2 / 4)
-    assert result.mean_err == pytest.approx(1.5, rel=1e-6)
-    assert result.median_err == pytest.approx(1.5, rel=1e-6)
+    # Statistics use the actual bid/ask: the miss of 0.005 half spreads counts as outside.
+    assert result.pcnt_fit == pytest.approx(3 / 4)
+    assert result.mean_err == pytest.approx(3.005 / 3, rel=1e-6)
+    assert result.median_err == pytest.approx(1., rel=1e-6)
     assert result.mean_total_err == pytest.approx(3.005 / 4, rel=1e-6)
     assert result.median_total_err == pytest.approx(.5025, rel=1e-6)
 
