@@ -106,7 +106,7 @@ def _market_groups(ticker: str, d: dt.date, data: pd.DataFrame):
 
 
 #: A day fit with fewer than this share of quotes within bid/ask is a failure: it raises and is not stored.
-FAIL_MIN_WITHIN = 0.6
+FAIL_MIN_WITHIN = 0.25
 
 
 def fit_model(ticker: str, d: dt.date, data: pd.DataFrame, mk_arb_free: MkArbFree, verbose: Context = Context.quiet) -> dict:

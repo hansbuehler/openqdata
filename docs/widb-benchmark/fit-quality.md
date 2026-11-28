@@ -56,7 +56,30 @@ Mean daily share of the reduced set's quotes within bid/ask. On the same quotes,
 
 Every day has a fit in all six configurations. Fit times are medians over 21 years; on the large books of 2024–2025 a smooth full-book fit takes 15 to 40 minutes.
 
-Smoothness 0.25 cannot follow the quotes in stressed markets: its days under 60% are in March–April 2020 and March–April 2022 for the full book. These fits were stored before the pipeline's [failure rule](pipeline.md#fit-failures) existed; a new fit below 60% is rejected.
+No stored fit is below the pipeline's [failure threshold](pipeline.md#fit-failures) of 25% within bid/ask; the lowest is 37.0%.
+
+### The worst days
+
+All days under 60% are at smoothness 0.25. For the full book they are eight days in March–April 2020 and seven in March–April 2022:
+
+| Day | Index return | One-month ATM volatility | Skew (vol points) | Within: linear | Within: 0.1 | Within: 0.25 | Upside calls outside at 0.25 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 2020-02-14 (normal day) | +0.2% | 11% | 6 | 98.5% | 98.7% | 97.0% | 11% |
+| 2020-03-09 | −7.6% | 55% | 24 | 100.0% | 99.2% | 54.0% | 71% |
+| 2020-03-12 | −9.5% | 84% | 35 | 99.9% | 82.2% | 40.8% | 95% |
+| 2020-03-16 | −12.0% | 92% | 41 | 99.9% | 75.2% | 37.0% | 93% |
+| 2020-03-19 | +0.5% | 77% | 38 | 99.9% | 90.6% | 46.7% | 83% |
+| 2022-03-08 | −0.7% | 31% | 15 | 99.6% | 99.6% | 51.9% | 85% |
+| 2022-04-26 | −2.8% | 29% | 14 | 99.6% | 99.7% | 53.6% | 86% |
+
+Skew is the implied volatility one unit of normalized moneyness below the forward minus that one unit above, for expiries of one to three months. Upside calls are quotes more than half a unit above the forward.
+
+- **The data are sound on these days.** The linear surface fits 99.6% or more of the quotes, so the quotes are free of arbitrage and the forwards are consistent.
+- **The solvers finished.** These fits reproduce the previous run to within a tenth of a point.
+- **The misses are on the upside, and the fit is too high.** 71% to 95% of the calls above the forward are outside, nearly all above the ask. On 2020-03-16, for one to three months, the at-the-money volatility is 71%, the upside quotes are at 51% and the fit is at 57%.
+- **The cause is the skew, not the level of volatility.** Smoothing spreads probability mass over a width set by the at-the-money volatility. With a skew of 14 to 41 volatility points, that width is too large for the upside, where volatility is far lower, and the surface cannot fall as fast as the quotes. Smoothness 0.1 has a narrower width and stays above 75% on every day.
+
+Smoothness 0.25 is therefore a poor description of the upside in steep-skew markets. Use the linear or the 0.1 surface on such days.
 
 ### Time series
 

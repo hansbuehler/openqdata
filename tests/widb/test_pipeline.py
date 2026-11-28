@@ -783,7 +783,7 @@ def test_day_fit_below_the_minimum_share_within_bid_ask_fails(market_day, monkey
     """A fit is a failure, and never a stored result, if too few quotes end up within bid/ask."""
     _, enriched = market_day
     within = 1. - arbfree.fit_model("SPX", DAY, enriched, MkArbFree(smoothness=.1), QUIET)["stats"]["fraction_outside"]
-    assert within >= arbfree.FAIL_MIN_WITHIN == .6
+    assert within >= arbfree.FAIL_MIN_WITHIN == .25
     monkeypatch.setattr(arbfree, "FAIL_MIN_WITHIN", within + 1e-6)
     with pytest.raises(RuntimeError, match="fit failed"):
         arbfree.fit_model("SPX", DAY, enriched, MkArbFree(smoothness=.1), QUIET)

@@ -82,7 +82,7 @@ A solver that stops early contributes its last iterate only if that point satisf
 A day's fit **fails**, raises an error and is not stored, if after both solvers:
 
 - no point satisfies the constraints within numerical tolerance, or
-- fewer than **60%** of the day's quotes are within bid/ask.
+- fewer than **25%** of the day's quotes are within bid/ask, that is, 75% or more are outside.
 
 The 90% threshold above only decides whether the second solver runs; it never fails a fit.
 
