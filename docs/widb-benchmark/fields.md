@@ -1,6 +1,8 @@
 # Fitted rows and saved model fields
 
-This page describes the [WIDB benchmark data](pipeline.md): the daily rows, which hold the cleaned quotes and the interpolated prices, and the saved `ArbFreePricer`, which is the interpolating surface itself. A daily observation row pairs a call and a put at the same strike, expiry, settlement and exercise style; it does not represent two independent calibration targets. The populations are the full cleaned book (`all`) and the 1,000-option selection (`flt`), each at smoothness 0, 0.1 or 0.25.
+This page describes the [WIDB benchmark data](pipeline.md): the daily rows, which hold the cleaned quotes and the interpolated prices, and the saved `ArbFreePricer`, which is the interpolating surface itself. A daily row pairs a call and a put at the same strike, expiry, settlement and exercise style; it is one calibration target, not two. Fits exist for the full book (`all`) and the reduced set of at most 1,000 options (`flt`), each at smoothness 0, 0.1 or 0.25.
+
+**Use `call_bid` and `call_ask` as the market quotes of a row.** They are what SANOS is fitted to and what every within-bid/ask figure is measured against; see [forwards and WRDS data issues](forwards.md).
 
 The raw, enriched and fitted schemas are cumulative. The declarations in [day.py](../../src/openqdata/widb/day.py) (`SCHEMA_RAW_DAY`, `SCHEMA_ENRICHED_DAY`) and [arbfree.py](../../src/openqdata/widb/arbfree.py) (`SCHEMA_ARB_FREE_DAY_EXPIRY`, `SCHEMA_ARB_FREE_DAY_SURFACE`) define the column names and dtypes. Unless noted otherwise, numerical row fields are `float32`; identifiers are `int32`, flags are Boolean, dates are stored as `datetime64[ms]`, and ticker/symbol fields are strings represented by pandas object columns.
 
@@ -17,7 +19,7 @@ The raw, enriched and fitted schemas are cumulative. The declarations in [day.py
 | `strike` | Contract strike, in underlying price units. |
 | `bdte` | NYSE business days to expiry, reduced by 0.8 for AM settlement and floored at zero; fractional values are intentional. |
 | `tte_y` | Business-year maturity, `bdte / 252`; not calendar days divided by 365. There is no separate stored calendar-DTE column in these daily schemas. |
-| `fwd_ref` | Provider reference forward, in underlying price units; distinct from the estimated forward actually used to fit. |
+| `fwd_ref` | Provider reference forward, in underlying price units. It is unreliable and is not used for fitting; see [forwards and WRDS data issues](forwards.md). |
 | `fwd` | Implied forward from put-call parity, in underlying price units: the inverse-spread-weighted parity forward, clipped into the common window of all strikes' call and put-parity bands when such a window exists. |
 | `df` | Discount factor to expiry; dimensionless. Interpolated from the provider zero curve, except for expiries at least 126 business days out whose quotes no forward can reconcile at that value: there it is moved just inside the range implied by put-call parity. |
 | `nms` | Fixed-scale normalized log-moneyness, `NMS5.to_nms(strike/fwd, tte_y)`, using scale `log(1.1)` and five-business-day regularization. |
@@ -34,7 +36,7 @@ The raw, enriched and fitted schemas are cumulative. The declarations in [day.py
 | `log_volume` | `log10(1 + call_volume + put_volume)`, combining the paired options. |
 | `log_open_interest` | `log10(1 + call_open_interest + put_open_interest)`, combining the paired options. |
 
-These original quotes remain licensed observations. Keeping them alongside the fit does not mean they are all active in the fitting objective. In particular, the selected dataset omits unselected rows, and the internal fitter can mask strikes. The default input cleaning is documented separately in the [market-data pipeline](pipeline.md#1-default-cleaning-before-the-linear-fit).
+These original quotes remain licensed observations. Keeping them alongside the fit does not mean they are all active in the fitting objective. In particular, the selected dataset omits unselected rows, and the internal fitter can mask strikes. The cleaning is documented in the [pipeline](pipeline.md#1-cleaning-rawdayfilter-and-collect_raw_day).
 
 ### Constructed reference calls and normalized fitting coordinates
 
@@ -44,7 +46,7 @@ Let `F = fwd`, `D = df`, and `k = strike/F`. A normalized call price is `c = C/(
 | --- | --- |
 | `pure_strike` | `k = strike/fwd`; dimensionless. |
 | `pure_bid_price`, `pure_ask_price` | Constructed reference call bid and ask, divided by `df*fwd`, after implied-volatility repricing. These are the calibration quotes, not the two original call/put markets. |
-| `call_bid`, `call_ask` | The same repriced reference call prices in option price units: `df*fwd*pure_*_price`. They are not original call quotes. |
+| `call_bid`, `call_ask` | The same call quotes in option price units: `df*fwd*pure_*_price`. **These are the recommended market quotes of a row:** SANOS is fitted to them and fit quality is reported against them. They are not the original call quotes. |
 | `bid_vol`, `ask_vol` | Black–Scholes implied volatilities of the reference call quotes, annualized on `tte_y` and expressed as decimals, e.g. `0.2` for 20%. |
 | `pure_bid_delta`, `pure_ask_delta` | Black–Scholes call deltas in the normalized forward coordinates, at the corresponding quote implied volatility. |
 | `pure_bid_gamma`, `pure_ask_gamma` | Corresponding normalized Black–Scholes gammas. |
@@ -52,7 +54,7 @@ Let `F = fwd`, `D = df`, and `k = strike/F`. A normalized call price is `c = C/(
 | `pure_bid_theta`, `pure_ask_theta` | Corresponding normalized Black–Scholes derivative with respect to remaining year fraction, holding volatility fixed. The library uses positive time-to-maturity theta, not negative calendar-time decay. |
 | `pure_bid_dk`, `pure_ask_dk` | Corresponding Black–Scholes derivatives with respect to normalized strike `k`. |
 
-The reference-call midpoint lies halfway between the higher call-equivalent bid and lower call-equivalent ask; its spread is the smaller original call/put spread. It need not be the actual intersection of the two quote intervals. See [reference quotes versus original markets](fit-quality.md#measures) for the separate original-market evaluation and treatment of inverted pairs.
+The reference-call midpoint lies halfway between the higher call-equivalent bid and lower call-equivalent ask; its spread is the smaller original call/put spread. It need not be the actual intersection of the two quote intervals. See [forwards and WRDS data issues](forwards.md) for how often the two markets of a row do not overlap.
 
 ### Fitted row fields
 
@@ -68,9 +70,9 @@ The reference-call midpoint lies halfway between the higher call-equivalent bid 
 
 The native-coordinate fitted call price is `df*fwd*pure_fitX_price`; the fitted put price follows parity as `df*fwd*(pure_fitX_price - 1 + pure_strike)`. These daily schemas do not add native-coordinate `fit_*` Greek columns.
 
-Generic `filter_options_day` output can additionally apply `OptionsFilter(normalize=True)`. That removes `spot`, adds the original close as `spot_ref` and the return `spot_ret = spot/spot_prev - 1`, and divides `spot_prev`, `strike`, `fwd`, `call_bid`, `call_ask` and all four `mkt_*` quote columns by the current spot. `fwd_ref` remains in its original units. All `pure_*` fields remain unchanged. `fit_sanos_day` selects with `normalize=False`, retaining native price units; do not confuse spot-normalized time-series output with these fitted caches. See [the output-normalization setting](pipeline.md#3-separate-eligible-option-filter-and-1000-row-cap).
+Generic `filter_options_day` output can additionally apply `OptionsFilter(normalize=True)`. That removes `spot`, adds the original close as `spot_ref` and the return `spot_ret = spot/spot_prev - 1`, and divides `spot_prev`, `strike`, `fwd`, `call_bid`, `call_ask` and all four `mkt_*` quote columns by the current spot. `fwd_ref` remains in its original units. All `pure_*` fields remain unchanged. `fit_sanos_day` selects with `normalize=False`, retaining native price units; do not confuse spot-normalized time-series output with these fitted caches. See [the reduced set](pipeline.md#4-the-reduced-set-optionsfilter).
 
-Packed time series add `is_valid` to distinguish real rows from padded slots. It is a packing mask, separate from `mask_arb_free`. Per-day fit statistics (coverage, excess, run times, dropped expiries) are cached with the model; see [the batch command](pipeline.md#batch-command-stored-models-and-statistics).
+Packed time series add `is_valid` to distinguish real rows from padded slots. It is a packing mask, separate from `mask_arb_free`. Per-day fit statistics (coverage, excess, run times, dropped expiries) are cached with the model; see [the batch command](pipeline.md#batch-command).
 
 ### Saved model parameters
 

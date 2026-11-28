@@ -28,6 +28,7 @@ connectors/vixdata
 
 widb-benchmark/pipeline
 widb-benchmark/fit-quality
+widb-benchmark/forwards
 widb-benchmark/fields
 ```
 

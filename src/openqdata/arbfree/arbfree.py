@@ -457,7 +457,6 @@ class MkArbFree:
     # protected variables do not alter the ID of this field (because they start with '_')
     _debug_verbose_cvxpy  : set[str]|None = None 
     _remove_no_arb_strikes: bool = True
-    _debug_super_dense    : bool = False
     _eps_price            : float = 1E-6
     _eps_density          : float = 1E-7
     _eps_dens_1           : float = 1E-4 #: (expert use only) What passes as ``sum(p)==1`` and ``p@K==1`` for the fitted density.
@@ -773,7 +772,7 @@ class MkArbFree:
                 next_mstrikes = r.mstrikes[t+1]
                 assert next_mstrikes[0] <= xstrikes_t[0] and next_mstrikes[-1] >= xstrikes_t[-1], f"Internal error: {message()}next_mstrikes[0] {next_mstrikes[0]:.3f} > xstrikes_t[0] {xstrikes_t[0]:.3f} or next_mstrikes[-1] {next_mstrikes[-1]:.3f} < xstrikes_t[-1] {xstrikes_t[-1]:.3f}"
 
-                min_dx   = np.diff(mstrikes_t).min() if not self._debug_super_dense else min( np.diff(mstrikes_t).min(), np.diff(next_mstrikes).min() )
+                min_dx   = np.diff(mstrikes_t).min()
                 collect  = []
                 project  = []
                 mgpcl    = []
@@ -1414,68 +1413,3 @@ class MkArbFree:
         assert np.all( ask_t == input_ask_t[mask_t] ), "Mask error...?"
         assert np.all( xstrikes_t[1:-1] == input_strikes_t[mask_t] ), "Mask error...?"
         return xstrikes_t, mask_t, notice
-
-    @staticmethod
-    def atm_volatilities(
-        expiries   : np.ndarray,
-        strikes    : list[np.ndarray]|np.ndarray,
-        vols       : list[np.ndarray]|np.ndarray,
-        fwdvol_min : float = 0.01
-        ) -> np.ndarray:
-        """
-        Computes ATM vols using linear interpolation in volatilities, with a floor of ``fwdvol_min``.
-
-        The forward volatilities will be floored by ``fwdvol_min``.
-
-        Parameters
-        ----------
-        expiries : :class:`numpy.ndarray`
-            1D array of expiries of length ``T``.
-        strikes : list[:class:`numpy.ndarray`]|:class:`numpy.ndarray`
-            List of ``T`` 1D arrays of strikes or a 2D array of strikes with shape ``(T,N)``.
-        vols : list[:class:`numpy.ndarray`]|:class:`numpy.ndarray`
-            List of ``T`` 1D arrays of volatilities or a 2D array of volatilities with shape ``(T,N)``.
-            For SANOS it is recommended to use ask volatilities.
-        fwdvol_min : float, default 0.01
-            Minimum forward volatility.
-
-        Returns
-        -------
-        Vols: :class:`numpy.ndarray`
-            1D array of ``T`` volatilities for each expiry, with forward volatility floored by ``fwdvol_min``.
-        """
-
-        verify_inp( len(expiries.shape) == 1, lambda: f"'expiries' must be a 1D array, found shape {expiries.shape}" )
-        verify_inp( expiries[0] > 0., lambda: f"First expiry must be positive, found {expiries[0]}" )
-        verify_inp( np.min( np.diff(expiries)) > 0., lambda: "Expiries must be increasing")
-        verify_inp( isinstance( fwdvol_min, (int,float) ) and fwdvol_min >= 0., lambda: f"'fwdvol_min' must be a non-negative number, found {fwdvol_min}" )
-        T = expiries.shape[0]
-
-        if hasattr(strikes,"shape"):
-            verify_inp( len(strikes.shape) == 2, lambda: f"'strikes' must be a 2D array if it has a shape, found shape {strikes.shape}" )
-            verify_inp( strikes.shape[0] == T, lambda: f"First dimension of 'strikes' must match length of 'expiries', found {strikes.shape[0]} and {T}" )
-            strikes = [ strikes[t] for t in range(T) ]  
-        verify_inp( len(strikes) == T, lambda: f"Expected {T} strike slices, found {len(strikes)}" )
-        if hasattr(vols,"shape"):
-            verify_inp( len(vols.shape) == 2, lambda: f"'vols' must be a 2D array if it has a shape, found shape {vols.shape}" )
-            verify_inp( vols.shape[0] == T, lambda:  f"First dimension of 'vols' must match length of 'expiries', found {vols.shape[0]} and {T}" )
-            vols = [ vols[t] for t in range(T) ]  
-        verify_inp( len(vols) == T, lambda: f"Expected {T} volatility slices, found {len(vols)}" )
-
-        total_vars = []
-        for t in range(T):
-            strikes_t = strikes[t] 
-            vols_t    = vols[t] 
-            if np.min( np.diff(strikes_t) ) < 0.:
-                ixs = np.argsort(strikes_t)
-                strikes_t = strikes_t[ixs]
-                vols_t    = vols_t[ixs]
-
-            vol   = max( np.interp( 1., strikes_t, vols_t ), fwdvol_min )
-            var   = vol**2 * expiries[t]
-
-            if t>0:
-                var = max( var, total_vars[-1] + fwdvol_min**2 * (expiries[t]-expiries[t-1]) )
-
-            total_vars.append( var )
-        return np.sqrt( np.array(total_vars, dtype=np.float64) / expiries.astype(np.float64, copy=False) )

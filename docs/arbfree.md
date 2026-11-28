@@ -24,7 +24,7 @@ All inputs use forward-normalized, undiscounted coordinates: the strike is `k = 
 | `arbfree.MkArbFree` | Frozen configuration and fitter. Calling it with `expiries, strikes, bids, asks` returns an `ArbFreePricer`. |
 | `arbfree.ArbFreePricer` | The fitted surface: `price(...)`, `compute_market_fit(...)`, `interpolate_atm_vols(...)`, `to_dict()` / `from_dict()`. |
 | `sanos.SanosFitter`, `sanos_tools.SanosPricer` | Stand-alone SANOS fitter and pricer on a fixed model grid. |
-| `sanos_tools.SanosLPSolver` | LP backend with time limits and density repair. HiGHS runs first and Clarabel second: linear fits use HiGHS simplex, smooth surface fits its interior-point method. If the first solver stops early with fewer than 90% of quotes within bid/ask, the other one runs and the better result is kept. If a solver stops early, its last iterate is accepted only when it verifiably satisfies every constraint. |
+| `sanos_tools.SanosLPSolver` | LP backend with time limits and density repair. HiGHS runs first (simplex for linear fits, interior point for smooth surfaces) and Clarabel second. If the first solver stops early with fewer than 90% of quotes within bid/ask, the other one runs and the better result is kept. An early-stopped iterate is accepted only when it verifiably satisfies every constraint. |
 | `sanos_jax.fit_dlvsqs` | Optional JAX fitter (install `openqdata[jax]`; see `openqdata.jax`). |
 | `tridiag.solve_sanos_tridiagonal` | Banded solver for SANOS transition operators. |
 

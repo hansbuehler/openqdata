@@ -835,32 +835,50 @@ def test_batch_command_reports_failed_days_and_continues(monkeypatch) -> None:
     assert CliRunner().invoke(arbfree.main, ["SPX", "--period", "2005-11-21", "2005-11-23", "--workers", "1", "--threading"]).exit_code == 0
 
 
-def test_fit_statistics_summarises_cached_daily_fits(monkeypatch) -> None:
+def test_fit_statistics_evaluates_cached_daily_fits_on_both_option_sets(monkeypatch) -> None:
+    from types import SimpleNamespace
+
     from cdxcore.subdir import CacheMustExistError
 
     from openqdata.widb import fitstats
     days = [date(2005, 11, 21), date(2005, 11, 22), date(2005, 11, 23)]
-    def stats(outside, mean, median, seconds, options=100, empty=False):
-        return dict(empty=empty, stats=dict(num_options=options, num_input_expiries=3, num_expiries=0 if empty else 2,
-                    dropped_expiry_ids=np.array([1] if not empty else [1, 2, 3]), fraction_outside=outside, mean_excess=mean,
-                    median_excess=median, run_time_expiry=seconds, run_time_surface=1., num_outside=0))
-    stored = {days[0]: stats(.10, .4, .2, 1.), days[1]: stats(.30, .8, .6, 3.), days[2]: stats(0., 0., 0., 0., empty=True)}
+    def stats(within_all, within_flt, mean, median, seconds, options=100, empty=False):
+        return dict(empty=empty, model=dict(within=dict(all=within_all, flt=within_flt)),
+                    stats=dict(num_options=options, num_input_expiries=3, num_expiries=0 if empty else 2,
+                               dropped_expiry_ids=np.array([1] if not empty else [1, 2, 3]), fraction_outside=0., mean_excess=mean,
+                               median_excess=median, run_time_expiry=seconds, run_time_surface=1., num_outside=0))
+    stored = {days[0]: stats(90., 95., .4, .2, 1.), days[1]: stats(70., 85., .8, .6, 3.), days[2]: stats(0., 0., 0., 0., 0., empty=True)}
     seen = []
     def model(ticker, d, **kwargs):
         seen.append(kwargs["override_cache_mode"])
         if d not in stored:
             raise CacheMustExistError("x", "missing")
         return stored[d]
+    def quotes(name):
+        def read(ticker, d, **kwargs):
+            seen.append(kwargs["override_cache_mode"])
+            return name
+        return read
     monkeypatch.setattr(fitstats, "arb_free_model_day", model)
+    monkeypatch.setattr(fitstats, "enrich_day", quotes("all"))
+    monkeypatch.setattr(fitstats, "filter_options_day", quotes("flt"))
+    monkeypatch.setattr(fitstats, "ArbFreePricer", SimpleNamespace(from_dict=lambda stored_model: stored_model))
+    monkeypatch.setattr(fitstats, "_within_percent", lambda fitted_model, ticker, d, rows: fitted_model["within"][rows])
     frame = fitstats.fit_statistics("SPX", DateRange(start=days[0], end=days[2], exclude_half_days=False))
-    assert set(seen) == {"cacheonly"}                      # statistics are read, never fitted
+    assert set(seen) == {"cacheonly"}                      # models and quotes are read, never fitted
     assert frame.index.tolist() == days and frame.columns.tolist() == fitstats.COLUMNS
-    assert frame.within_percent.tolist()[:2] == pytest.approx([90., 70.]) and np.isnan(frame.within_percent.iloc[2])
+    # the same model is measured on the full book and on the reduced set
+    assert frame.within_all_percent.tolist()[:2] == [90., 70.] and frame.within_flt_percent.tolist()[:2] == [95., 85.]
+    assert np.isnan(frame.within_all_percent.iloc[2]) and np.isnan(frame.within_flt_percent.iloc[2])
     assert frame.fit_seconds.tolist()[:2] == [2., 4.] and frame.num_dropped_expiries.tolist() == [1, 1, 3]
     summary = fitstats.summarize(frame)
-    assert summary == dict(dates=3, dates_without_fit=1, mean_within_percent=pytest.approx(80.), mean_excess=pytest.approx(.6),
-                           median_of_median_excess=pytest.approx(.4), median_fit_seconds=3., median_options=100.)
-    assert "| all | 0 | 3 | 1 | 80.00% | 0.600 | 0.400 | 3.00 | 100 |" in fitstats.summary_table({("all", None): summary})
+    assert summary == dict(dates=3, dates_without_fit=1, mean_within_all_percent=pytest.approx(80.), mean_within_flt_percent=pytest.approx(90.),
+                           mean_excess=pytest.approx(.6), median_of_median_excess=pytest.approx(.4), median_fit_seconds=3., median_options=100.)
+    table = fitstats.summary_table({("all", None): summary, ("flt", None): summary | dict(mean_within_all_percent=50., mean_within_flt_percent=99.)})
+    # one table per option set the fit is measured on, with both models side by side
+    assert "**Quotes of the full book within bid/ask (mean daily)**" in table and "| 0 | 80.00% | 50.00% |" in table
+    assert "**Quotes of the reduced set within bid/ask (mean daily)**" in table and "| 0 | 90.00% | 99.00% |" in table
+    assert "| full book | 0 | 3 | 1 | 0.600 | 0.400 | 3.00 | 100 |" in table
     # a day without a cached fit is an error unless explicitly skipped
     del stored[days[1]]
     with pytest.raises(LookupError, match="1 of 3 days have no cached fit"):

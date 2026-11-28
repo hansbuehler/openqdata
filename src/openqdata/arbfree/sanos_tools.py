@@ -17,8 +17,8 @@ from cdxcore.err import verify, verify_inp
 from cdxcore.pretty import PrettyObject
 from cdxcore.verbose import Context
 from cdxcore.version import version
-from cvxpy.error import SolverError
 from cvxpy import settings as cps
+from cvxpy.error import SolverError
 from cvxpy.reductions.cvx_attr2constr import CvxAttr2Constr, recover_value_for_leaf
 from cvxpy.reductions.solution import Solution
 
@@ -260,7 +260,6 @@ class SanosPricer:
         # We precompute
         #    dlvbox = K^2/( k[2:] - K[:-2]) dt
 
-        T      = len(self.expiries)
         dts    = np.diff( self.expiries, prepend=0. ).astype(np.float64,copy=False)
         dlvsqs = []
         _1     = np.float64(1.)
@@ -371,7 +370,6 @@ class SanosPricer:
         T = len(self.expiries)
         assert len(dlvsqs) == T, f"Expected 'dlvsqs' to have length {T}, but found {len(dlvsqs)}"
         xdensities   = []
-        xcalls       = []
         q_t          = np.ones((1,), dtype=np.float64 )
         xstrikes_tm1 = np.ones((1,), dtype=np.float64 )
         for t, expiry in enumerate(self.expiries):
@@ -415,7 +413,6 @@ class SanosPricer:
 class SanosLPSolver:
     timeout_seconds      : float = 60*5. # timeout in seconds
     algorithm            : Literal["simplex", "ipm", "clarabel"] = "simplex"
-    simplex_strategy     : int = 1
     no_fallback          : bool = False  # do not try the fallback solver if this one fails
     _debug_verbose_cvxpy : set[str] | bool | None = None  # Turn 'verbose' on for cvxpy, optionally scoped by solver mode
 
@@ -423,13 +420,6 @@ class SanosLPSolver:
         verify_inp(
             self.algorithm in {"simplex", "ipm", "clarabel"},
             lambda: f"Unsupported HiGHS algorithm {self.algorithm!r}",
-        )
-        verify_inp(
-            0 <= self.simplex_strategy <= 4,
-            lambda: (
-                "HiGHS simplex strategy must lie in [0,4], found "
-                f"{self.simplex_strategy}"
-            ),
         )
 
     def __call__(self,
@@ -569,7 +559,7 @@ class SanosLPSolver:
             }
             if self.algorithm == "simplex":
                 # Preserve SANOS's established serial dual-simplex default.
-                highs_options["simplex_strategy"] = self.simplex_strategy
+                highs_options["simplex_strategy"] = 1
             solver = "HIGHS"
             options = dict( warm_start=True,
                             highs_options=highs_options,
@@ -825,11 +815,7 @@ def _compute_market_fit( pricer : callable, min_half_spread : float,
         r.mean_err         = np.mean(r.fit_err[bad_fit_mask] ) if np.any(bad_fit_mask) else 0.
         r.median_total_err = np.median(r.fit_err) 
         r.mean_total_err   = np.mean(r.fit_err)
-        yxquantiles        = np.quantile(r.fit_err[bad_fit_mask], [0.01, 0.05, 0.1,0.5]) if np.any(bad_fit_mask) else [0., 0., 0., 0.]
-        r.q01_err          = yxquantiles[0]
-        r.q05_err          = yxquantiles[1]
-        r.q10_err          = yxquantiles[2]
-        r.median_err       = yxquantiles[3]
+        r.median_err       = float(np.median(r.fit_err[bad_fit_mask])) if np.any(bad_fit_mask) else 0.
 
         if not masks is None:
             x = np.zeros_like(strikes)

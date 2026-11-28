@@ -75,6 +75,6 @@ python -m openqdata.widb.day SPX --period 2025-06-01 2025-09-01 --workers 4
 python -m openqdata.widb.arbfree SPX --period 2025-06-01 2025-09-01 --workers 4
 ```
 
-Both include NYSE early-close days unless `--exclude-halfdays` is given, and both resume from the cache after an interruption. `widb.arbfree` also takes `--population all|flt`, `--smoothness` and `--timeout-seconds`; it reports every failed day at the end and then exits with status 1. See [the batch command](../widb-benchmark/pipeline.md#batch-command-stored-models-and-statistics).
+Both include NYSE early-close days unless `--exclude-halfdays` is given, and both resume from the cache after an interruption. `widb.arbfree` also takes `--population all|flt`, `--smoothness` and `--timeout-seconds`; it reports every failed day at the end and then exits with status 1. See [the batch command](../widb-benchmark/pipeline.md#batch-command).
 
 ![Arbitrage-free processing](../../src/openqdata/widb/images/mkarbfree-process.png)

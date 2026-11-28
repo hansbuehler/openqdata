@@ -2,13 +2,17 @@
 Fit statistics of the WIDB benchmark data
 =========================================
 
-Collects the per-day fit statistics cached by ``python -m openqdata.widb.arbfree`` and produces the summary
-table and the time-series figures shown in the documentation::
+Collects the daily fits cached by ``python -m openqdata.widb.arbfree`` and produces the summary tables and the
+time-series figures shown in the documentation::
 
     python -m openqdata.widb.fitstats SPX --period 2005-01-03 2025-08-29 --out docs/figures
 
-Nothing is fitted here: every statistic is read from the cache, and a day without a cached fit is an error
-unless ``--skip-missing`` is given.
+Nothing is fitted here: every model is read from the cache, and a day without a cached fit is an error unless
+``--skip-missing`` is given.
+
+A model is fitted to one of two option sets, the full cleaned book (``all``) or the reduced selection of at most
+1,000 options (``flt``). The share of quotes within bid/ask depends on the set it is measured on, so every model
+is evaluated on both sets and the two are reported separately.
 """
 from __future__ import annotations
 
@@ -19,20 +23,67 @@ import numpy as np
 import pandas as pd
 from cdxcore.subdir import CacheMustExistError
 from cdxcore.util import verify_inp
+from cdxcore.verbose import Context
 
-from openqdata.arbfree.arbfree import MkArbFree
+from openqdata.arbfree.arbfree import ArbFreePricer, MkArbFree
 from openqdata.biz_calendar import DateRange
-from openqdata.widb.arbfree import arb_free_model_day
+from openqdata.widb.arbfree import _market_groups, arb_free_model_day
 from openqdata.widb.bad import BAD
-from openqdata.widb.day import ExpiryFilter, RawDayFilter
-from openqdata.widb.options_filter import OptionsFilter
+from openqdata.widb.day import ExpiryFilter, RawDayFilter, enrich_day
+from openqdata.widb.options_filter import OptionsFilter, filter_options_day
 from openqdata.widb.sanos import fit_sanos_model_day
 
-POPULATIONS = ("all", "flt")
+#: Option sets: a model is fitted to one of them and evaluated on both.
+SETS = {"all": "full book", "flt": "reduced set"}
 
 #: Columns of :func:`fit_statistics`.
 COLUMNS = ["num_options", "num_input_expiries", "num_expiries", "num_dropped_expiries",
-           "within_percent", "mean_excess", "median_excess", "fit_seconds"]
+           "within_all_percent", "within_flt_percent", "mean_excess", "median_excess", "fit_seconds"]
+
+
+def _within_percent(model: ArbFreePricer, ticker: str, d: dt.date, rows: pd.DataFrame | None) -> float:
+    """Percentage of the quotes in ``rows`` whose fitted call lies within the fitted call bid/ask."""
+    if rows is None or rows.empty:
+        return np.nan
+    _, _, expiries, strikes, bids, asks = _market_groups(ticker, d, rows)
+    return 100. * (1. - float(model.compute_market_fit(expiries=expiries, strikes=strikes, bids=bids, asks=asks, and_vols=False).pcnt_fit))
+
+
+def fit_statistics_day(ticker: str, d: dt.date, *,
+                       population: str = "all",
+                       mk_arb_free: MkArbFree = MkArbFree(),
+                       raw_day_filter: RawDayFilter = RawDayFilter(),
+                       expiry_filter: ExpiryFilter = ExpiryFilter(),
+                       options_filter: OptionsFilter = OptionsFilter(normalize=False)) -> dict:
+    """
+    Fit statistics of the cached model of one day; see :func:`fit_statistics` for the fields.
+
+    Raises :class:`cdxcore.subdir.CacheMustExistError` if the fit or the quotes it is evaluated on are not cached.
+    """
+    kwargs = dict(raw_day_filter=raw_day_filter, expiry_filter=expiry_filter, override_cache_mode="cacheonly")
+    if population == "all":
+        fitted = arb_free_model_day(ticker, d, mk_arb_free=mk_arb_free, **kwargs)
+    else:
+        fitted = fit_sanos_model_day(ticker, d, mk_arb_free, options_filter=options_filter, **kwargs)
+    stats, empty = fitted["stats"], bool(fitted["empty"])
+    within = dict(all=np.nan, flt=np.nan)
+    if not empty:
+        model = ArbFreePricer.from_dict(fitted["model"])
+        quotes = dict(all=enrich_day(ticker, d, **kwargs),
+                      flt=filter_options_day(ticker, d, mk_arb_free=mk_arb_free.to_linear(), options_filter=options_filter,
+                                             verbose=Context.quiet, **kwargs))
+        within = {name: _within_percent(model, ticker, d, rows) for name, rows in quotes.items()}
+    return dict(
+        num_options=int(stats["num_options"]),
+        num_input_expiries=int(stats["num_input_expiries"]),
+        num_expiries=int(stats["num_expiries"]),
+        num_dropped_expiries=int(len(stats["dropped_expiry_ids"])),
+        within_all_percent=within["all"],
+        within_flt_percent=within["flt"],
+        mean_excess=np.nan if empty else float(stats["mean_excess"]),
+        median_excess=np.nan if empty else float(stats["median_excess"]),
+        fit_seconds=np.nan if empty else float(stats["run_time_expiry"]) + float(stats["run_time_surface"]),
+    )
 
 
 def fit_statistics(ticker: str, date_range: DateRange, *,
@@ -41,50 +92,46 @@ def fit_statistics(ticker: str, date_range: DateRange, *,
                    raw_day_filter: RawDayFilter = RawDayFilter(),
                    expiry_filter: ExpiryFilter = ExpiryFilter(),
                    options_filter: OptionsFilter = OptionsFilter(normalize=False),
-                   skip_missing: bool = False) -> pd.DataFrame:
+                   skip_missing: bool = False,
+                   workers: int = 1) -> pd.DataFrame:
     """
-    Daily fit statistics from the cached fits of one population and configuration.
+    Daily fit statistics from the cached fits to one option set (``population``) with one configuration.
 
     Returns one row per business day in ``date_range`` (bad days excluded), indexed by date:
 
     * ``num_options``: paired call/put observations fitted.
     * ``num_input_expiries``, ``num_expiries``, ``num_dropped_expiries``: expiries offered, fitted and dropped.
-    * ``within_percent``: percentage of observations whose fitted call lies within the reference bid/ask.
-    * ``mean_excess``, ``median_excess``: distance outside bid/ask in half-spreads, over observations outside
-      (zero if there are none).
+    * ``within_all_percent``, ``within_flt_percent``: percentage of the observations of the full book and of the
+      reduced set whose fitted call lies within the fitted call bid/ask. The model is the same in both columns;
+      only the quotes it is measured on differ.
+    * ``mean_excess``, ``median_excess``: distance outside bid/ask in half-spreads, over the fitted observations
+      which are outside (zero if there are none).
     * ``fit_seconds``: solver time of the per-expiry and surface fits.
 
     Days without any fitted expiry have ``num_expiries == 0`` and NaN statistics. A day without a cached
     fit raises :class:`LookupError` unless ``skip_missing`` is set, in which case it is left out.
     """
-    verify_inp(population in POPULATIONS, lambda: f"'population' must be one of {POPULATIONS}, found {population!r}")
+    verify_inp(population in SETS, lambda: f"'population' must be one of {list(SETS)}, found {population!r}")
     days = sorted(set(date_range.get_business_days()) - set(BAD.DAYS_ALL) - BAD.DAYS_TICKER.get(ticker, set()))
-    rows, missing = {}, []
-    for d in days:
-        kwargs = dict(raw_day_filter=raw_day_filter, expiry_filter=expiry_filter, override_cache_mode="cacheonly")
+
+    def day(d):
         try:
-            if population == "all":
-                fitted = arb_free_model_day(ticker, d, mk_arb_free=mk_arb_free, **kwargs)
-            else:
-                fitted = fit_sanos_model_day(ticker, d, mk_arb_free, options_filter=options_filter, **kwargs)
+            return fit_statistics_day(ticker, d, population=population, mk_arb_free=mk_arb_free, raw_day_filter=raw_day_filter,
+                                      expiry_filter=expiry_filter, options_filter=options_filter)
         except CacheMustExistError:
-            missing.append(d)
-            continue
-        stats, empty = fitted["stats"], bool(fitted["empty"])
-        rows[d] = dict(
-            num_options=int(stats["num_options"]),
-            num_input_expiries=int(stats["num_input_expiries"]),
-            num_expiries=int(stats["num_expiries"]),
-            num_dropped_expiries=int(len(stats["dropped_expiry_ids"])),
-            within_percent=np.nan if empty else 100. * (1. - float(stats["fraction_outside"])),
-            mean_excess=np.nan if empty else float(stats["mean_excess"]),
-            median_excess=np.nan if empty else float(stats["median_excess"]),
-            fit_seconds=np.nan if empty else float(stats["run_time_expiry"]) + float(stats["run_time_surface"]),
-        )
+            return None
+
+    if workers > 1:
+        from cdxcore.jcpool import JCPool
+        pool = JCPool(num_workers=workers)
+        rows = dict(pool.parallel({d: pool.delayed(day)(d) for d in days}))
+    else:
+        rows = {d: day(d) for d in days}
+    missing = [d for d in days if rows[d] is None]
     if missing and not skip_missing:
         raise LookupError(f"{ticker} {population} {mk_arb_free}: {len(missing)} of {len(days)} days have no cached fit, "
                           f"first {missing[0]}, last {missing[-1]}. Run 'python -m openqdata.widb.arbfree' for them first.")
-    frame = pd.DataFrame.from_dict(rows, orient="index", columns=COLUMNS)
+    frame = pd.DataFrame.from_dict({d: rows[d] for d in days if rows[d] is not None}, orient="index", columns=COLUMNS)
     frame.index.name = "date"
     return frame
 
@@ -95,7 +142,8 @@ def summarize(stats: pd.DataFrame) -> dict:
     return dict(
         dates=int(len(stats)),
         dates_without_fit=int(len(stats) - len(fitted)),
-        mean_within_percent=float(fitted.within_percent.mean()),
+        mean_within_all_percent=float(fitted.within_all_percent.mean()),
+        mean_within_flt_percent=float(fitted.within_flt_percent.mean()),
         mean_excess=float(fitted.mean_excess.mean()),
         median_of_median_excess=float(fitted.median_excess.median()),
         median_fit_seconds=float(fitted.fit_seconds.median()),
@@ -103,41 +151,63 @@ def summarize(stats: pd.DataFrame) -> dict:
     )
 
 
+def _eta(smoothness: float | None) -> str:
+    return f"{0 if smoothness is None else smoothness:g}"
+
+
 def summary_table(summaries: dict[tuple[str, float | None], dict]) -> str:
-    """Markdown table of :func:`summarize` results keyed by ``(population, smoothness)``."""
-    lines = ["| Population | Smoothness | Dates | Without fit | Within bid/ask (mean daily) | Excess outside, half-spreads (mean daily) "
-             "| Median daily median excess | Median fit time (s) | Median options |",
-             "|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
+    """
+    Markdown tables of :func:`summarize` results keyed by ``(population, smoothness)``.
+
+    The share within bid/ask gets one table per option set it is measured on, with the models fitted to the full
+    book and to the reduced set side by side. A last table has the statistics of each fit on its own input.
+    """
+    populations = [p for p in SETS if any(key[0] == p for key in summaries)]
+    smoothnesses = list(dict.fromkeys(key[1] for key in summaries))
+    lines = []
+    for evaluated in SETS:
+        lines += [f"**Quotes of the {SETS[evaluated]} within bid/ask (mean daily)**", "",
+                  "| Smoothness | " + " | ".join(f"Model fitted to the {SETS[p]}" for p in populations) + " |",
+                  "|---:|" + "---:|" * len(populations)]
+        for smoothness in smoothnesses:
+            cells = [f"{summaries[(p, smoothness)][f'mean_within_{evaluated}_percent']:.2f}%" if (p, smoothness) in summaries else ""
+                     for p in populations]
+            lines.append(f"| {_eta(smoothness)} | " + " | ".join(cells) + " |")
+        lines.append("")
+    lines += ["**Each fit on the quotes it was fitted to**", "",
+              "| Fitted to | Smoothness | Dates | Without fit | Excess outside, half-spreads (mean daily) | Median daily median excess "
+              "| Median fit time (s) | Median options |",
+              "|---|---:|---:|---:|---:|---:|---:|---:|"]
     for (population, smoothness), s in summaries.items():
-        lines.append(f"| {population} | {0 if smoothness is None else smoothness:g} | {s['dates']:,} | {s['dates_without_fit']:,} | "
-                     f"{s['mean_within_percent']:.2f}% | {s['mean_excess']:.3f} | {s['median_of_median_excess']:.3f} | "
-                     f"{s['median_fit_seconds']:.2f} | {s['median_options']:,.0f} |")
+        lines.append(f"| {SETS[population]} | {_eta(smoothness)} | {s['dates']:,} | {s['dates_without_fit']:,} | {s['mean_excess']:.3f} | "
+                     f"{s['median_of_median_excess']:.3f} | {s['median_fit_seconds']:.2f} | {s['median_options']:,.0f} |")
     return "\n".join(lines) + "\n"
 
 
 def plot_time_series(stats_by_smoothness: dict[float | None, pd.DataFrame], title: str, path: Path) -> None:
-    """One column per smoothness; rows: within bid/ask, mean and median excess, fit time, options."""
+    """One column per smoothness; rows: within bid/ask on each option set, mean and median excess, fit time, options."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    panels = [("within_percent", "Within bid/ask (%)"), ("mean_excess", "Mean excess (half-spreads)"),
-              ("median_excess", "Median excess (half-spreads)"), ("fit_seconds", "Fit time (seconds)"),
-              ("num_options", "Paired options fitted")]
+    panels = [("within_all_percent", "Within bid/ask: full book (%)"), ("within_flt_percent", "Within bid/ask: reduced set (%)"),
+              ("mean_excess", "Mean excess (half-spreads)"), ("median_excess", "Median excess (half-spreads)"),
+              ("fit_seconds", "Fit time (seconds)"), ("num_options", "Paired options fitted")]
     columns = list(stats_by_smoothness.items())
     fig, axs = plt.subplots(len(panels), len(columns), figsize=(6 * len(columns), 3 * len(panels)),
                             sharex=True, sharey="row", squeeze=False)
     for c, (smoothness, stats) in enumerate(columns):
-        axs[0, c].set_title(f"Smoothness {0 if smoothness is None else smoothness:g}")
+        axs[0, c].set_title(f"Smoothness {_eta(smoothness)}")
         for r, (column, label) in enumerate(panels):
             axs[r, c].plot(pd.to_datetime(stats.index), stats[column], linewidth=.6, color=f"C{c}")
             axs[r, c].grid(alpha=.3)
             if c == 0:
                 axs[r, c].set_ylabel(label)
-    axs[0, 0].set_ylim(0, 100)
-    fig.suptitle(title)
+    for r in (0, 1):
+        axs[r, 0].set_ylim(0, 100)
+    fig.suptitle(title, fontsize=14)
     fig.autofmt_xdate()
-    fig.tight_layout()
+    fig.tight_layout(rect=(0., 0., 1., .98))
     fig.savefig(path, dpi=150)
     plt.close(fig)
 
@@ -154,27 +224,25 @@ from openqdata.widb import _cli_defaults
 @click.command()
 @click.argument("ticker")
 @click.option("--period", nargs=2, type=click.DateTime(formats=["%Y-%m-%d"]), default=_cli_defaults.period, metavar="START END", help="Period YYYY-MM-DD YYYY-MM-DD")
-@click.option("--out", type=click.Path(file_okay=False, path_type=Path), required=True, help="Directory for the table and figures")
+@click.option("--out", type=click.Path(file_okay=False, path_type=Path), required=True, help="Directory for the tables and figures")
 @click.option("--smoothness", "smoothnesses", type=float, multiple=True, default=(0., .1, .25), show_default=True, help="Smoothness levels; 0 is the linear surface")
-@click.option("--population", "populations", type=click.Choice(POPULATIONS), multiple=True, default=POPULATIONS, show_default=True)
 @click.option("--exclude-halfdays", "exclude_halfdays", is_flag=True, help="Exclude NYSE early-close days (included by default)")
 @click.option("--skip-missing", is_flag=True, help="Leave out days without a cached fit instead of failing")
-def main(ticker: str, period: list[dt.datetime], out: Path, smoothnesses: tuple[float, ...], populations: tuple[str, ...],
-         exclude_halfdays: bool, skip_missing: bool):
-    """Write the fit-statistics table and time-series figures of TICKER from the cached fits."""
+@click.option("--workers", default=_cli_defaults.workers, type=int, help="Number of workers")
+def main(ticker: str, period: list[dt.datetime], out: Path, smoothnesses: tuple[float, ...], exclude_halfdays: bool, skip_missing: bool, workers: int):
+    """Write the fit-statistics tables and time-series figures of TICKER from the cached fits."""
     date_range = DateRange(start=period[0].date(), end=period[1].date(), exclude_half_days=exclude_halfdays)
     out.mkdir(parents=True, exist_ok=True)
     summaries = {}
-    for population in populations:
+    for population in SETS:
         by_smoothness = {}
         for smoothness in smoothnesses:
             config = MkArbFree(smoothness=smoothness)
-            stats = fit_statistics(ticker, date_range, population=population, mk_arb_free=config, skip_missing=skip_missing)
-            stats.to_csv(out / f"{ticker.lower()}-fit-statistics-{population}-{0 if config.smoothness is None else config.smoothness:g}.csv")
+            stats = fit_statistics(ticker, date_range, population=population, mk_arb_free=config, skip_missing=skip_missing, workers=workers)
+            stats.to_csv(out / f"{ticker.lower()}-fit-statistics-{population}-{_eta(config.smoothness)}.csv")
             by_smoothness[config.smoothness] = stats
             summaries[(population, config.smoothness)] = summarize(stats)
-        plot_time_series(by_smoothness, f"{ticker}: daily fits to {'all options' if population == 'all' else 'the 1,000-option selection'}",
-                         out / f"{ticker.lower()}-fit-statistics-{population}.png")
+        plot_time_series(by_smoothness, f"{ticker}: daily fits to the {SETS[population]}", out / f"{ticker.lower()}-fit-statistics-{population}.png")
     table = summary_table(summaries)
     (out / f"{ticker.lower()}-fit-statistics.md").write_text(table)
     click.echo(table)

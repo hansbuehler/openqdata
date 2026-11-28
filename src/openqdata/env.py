@@ -89,10 +89,8 @@ class Environment:
         if mode not in {"0", "1"}:
             raise ValueError("OQ_DATA_TEST_MODE must be 0 or 1; fixture generation is explicit")
         self.test_mode = mode == "1"
-        self.generate_test_data_mode = False
         root = location("root", Path.home() / ".local/share/openqdata")
         fixture_root = Path(os.environ.get("OQ_DATA_TEST_ROOT", Path(__file__).resolve().parents[2] / "tests/stored_data")).expanduser().resolve()
-        self._test_data_locations = Locations.create_from_root(fixture_root)
         cache_mode = "cacheonly" if self.test_mode else os.environ.get("OQ_DATA_CACHE_MODE", settings.get("cache_mode", "on"))
         controller = CacheController(exclude_arg_types=self.CACHE_EXCLUDE_ARGS, cache_mode=cache_mode)
         self.locations = Locations(**{

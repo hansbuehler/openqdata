@@ -26,13 +26,6 @@ class Eps:
         verify_inp( self.densities >= 0., f"Tolerance for densities must be non-negative, found {self.densities}" )
         verify_inp( self.dlvsq >= 0., f"Tolerance for dlvsq must be non-negative, found {self.dlvsq}" )
 
-    def set_all(self, eps : float ):
-        verify_inp( eps >= 0., f"Tolerance must be non-negative, found {eps}" )
-        self.prices = eps
-        self.theta = eps
-        self.gamma = eps
-        self.densities = eps
-        self.dlvsq = eps
         
     @staticmethod
     def create( eps : float ) -> 'Eps':

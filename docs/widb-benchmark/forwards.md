@@ -1,0 +1,92 @@
+# Forwards, discount factors and WRDS data issues
+
+The [pipeline](pipeline.md) fits calls only. Every put quote is converted into a call quote by put-call parity, `C − P = DF·(F − K)`, so the implied forward `F` and the discount factor `DF` decide where the put market sits relative to the call market. This page explains how both are estimated, shows what goes wrong otherwise, and lists the issues in the WRDS/OptionMetrics inputs that the pipeline works around.
+
+All figures are measured on the cached SPX days from 2005-01-03 to 2025-08-29: 5,193 days, 105,936 expiries and 17.0 million paired quotes.
+
+## Recommendation: use `call_bid` and `call_ask`
+
+Use **`call_bid` and `call_ask`** (or their forward-normalized forms `pure_bid_price` and `pure_ask_price`) as the market quotes of a strike.
+
+- They are the quotes SANOS is fitted to.
+- They are the quotes every "within bid/ask" figure in the [interpolation quality](fit-quality.md) is measured against.
+- They combine the call and the put market of the strike with the forward and discount factor described below, so they are consistent across strikes of an expiry wherever the quotes allow it.
+
+`mkt_call_bid`, `mkt_call_ask`, `mkt_put_bid` and `mkt_put_ask` are the original WRDS quotes. They are kept for reference and are not consistent with each other at every strike. Likewise, use `fwd` and `df`, not the provider forward `fwd_ref` and not `spot`; see [the issues below](#wrds-data-issues).
+
+## How the forward is estimated
+
+For one expiry, each strike `K` bounds the discounted forward `DF·F` by put-call parity:
+
+```text
+lower_K = C_bid − P_ask + DF·K
+upper_K = C_ask − P_bid + DF·K
+```
+
+1. **Weighted estimate.** Take the mean of the band midpoints over the strikes where both the call and the put traded, weighted by `1 / max(upper_K − lower_K, 0.001)`. Tight at-the-money quotes dominate, but the many wide wing quotes still pull the mean.
+2. **Common window.** If all bands overlap, the forwards consistent with every strike form the window `[max lower_K, min upper_K]`. The estimate is clipped into it (`consistent_forward`). This is the weighted least-squares forward under the constraint that no strike is inconsistent.
+3. **No window.** If the bands do not all overlap, no forward reconciles every strike, and the weighted estimate is kept. Moving the forward to wherever most strikes agree was tested on every day and rejected: sparse long-dated wing quotes moved forwards by up to 2%.
+
+The reference call quote of a strike then has its midpoint halfway between the higher of the call bid and the parity-converted put bid and the lower of the two asks, and the smaller of the two spreads. These are `call_bid` and `call_ask`.
+
+## How the discount factor is chosen
+
+The discount factor comes from the OptionMetrics zero curve. For expiries at least 126 business days out, that value is often inconsistent with the quotes: at the zero-curve rate no forward reconciles all strikes, because the parity bands are tilted in strike.
+
+For those expiries the discount factor is moved just inside the range for which a common forward exists (`consistent_discount_factor`), and no further. Shorter expiries keep the zero-curve value: there the tilt is too small to identify a rate.
+
+The adjusted value is the minimum change that makes the quotes consistent. It is not an estimate of the funding rate and should not be read as one.
+
+## Effect on SPX
+
+| Business days to expiry | Expiries | Weighted estimate outside the window | No common forward at the zero-curve rate | No common forward after adjustment | Discount factor moved | Inconsistent strikes before | Inconsistent strikes after |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| under 25 | 49,994 | 0.7% | 0.1% | 0.1% | – | 0.02% | 0.00% |
+| 25–62 | 24,369 | 1.8% | 2.2% | 2.2% | – | 0.15% | 0.12% |
+| 63–125 | 15,058 | 4.4% | 11.0% | 11.0% | – | 1.34% | 1.25% |
+| 126–251 | 10,982 | 6.0% | 18.9% | 0.1% | 18.8% | 4.13% | 0.11% |
+| 252 and more | 5,533 | 7.7% | 37.1% | 0.1% | 37.1% | 7.85% | 0.22% |
+
+A strike is inconsistent when the forward lies outside its parity band, so that its call quote and its parity-converted put quote do not overlap. "Before" uses the weighted estimate and the zero-curve discount factor; "after" uses `fwd` and `df`.
+
+- **Overall,** inconsistent strikes fall from 0.87% to 0.27% of all quotes.
+- **Near the money** (within 2% of the forward), they fall from 1,617 to 257 of 2.26 million quotes.
+- **Size of the forward correction:** where the weighted estimate lies outside the window, the median distance is 0.7 bp, 99% are under 12.5 bp and the largest is 58 bp.
+- **Size of the rate correction:** 4,115 of the 16,515 expiries from 126 business days were adjusted. The implied change in the annualized rate has a median of +3 bp; 90% lie between −35 bp and +26 bp.
+- **When:** rate corrections are most frequent from 2021: 64% of long expiries in 2021, 42% in 2022, 37% in 2023 and 26% in 2024. Before 2021 they affect under 20% of long expiries in every year except 2013 (23%) and 2014 (33%).
+
+A few basis points matter. At 85 business days, a forward error of 2.5 bp moves the call and the parity-converted put about 0.1 volatility points apart, which is more than the at-the-money bid/ask spread.
+
+### Examples
+
+In each of these, one forward reconciles every strike, and the weighted estimate lies just outside the window.
+
+| Quote date | Expiry | Business days | Strikes | Estimate outside the window by | Inconsistent strikes at the estimate | After |
+|---|---|---:|---:|---:|---:|---:|
+| 2025-01-14 | 2025-05-16 PM | 85 | 263 | 1.2 bp (too high) | 57 | 1 |
+| 2024-12-24 | 2025-05-30 PM | 106 | 209 | 1.3 bp (too low) | 62 | 0 |
+| 2025-02-26 | 2025-02-28 PM | 2 | 276 | 0.2 bp (too high) | 17 | 1 |
+
+The largest corrections are on long-dated expiries with few quotes:
+
+| Quote date | Expiry | Business days | Correction |
+|---|---|---:|---|
+| 2022-04-12 | 2026-12-18 AM | 1,175 | forward moved 58 bp into the window |
+| 2022-01-26 | 2022-12-30 PM | 234 | forward moved 41 bp into the window |
+| 2023-03-13 | 2027-12-17 AM | 1,196 | discount factor moved by −116 bp in rate |
+
+## WRDS data issues
+
+These are properties of the WRDS/OptionMetrics inputs that the pipeline corrects, filters or leaves visible.
+
+| Issue | What is observed | Treatment |
+|---|---|---|
+| **Provider forwards are unreliable** | `fwd_ref` differs from the parity-implied `fwd` by a median of 1.9 bp, by more than 10 bp on 5.1% of expiries and by more than 50 bp on 0.2%. The median difference was 5–11 bp in 2005–2007 and is 3–4 bp in 2023–2025. The largest is 548 bp (2025-04-04, expiry 2030-12-20 AM). | `fwd_ref` is stored for reference only. Fitting uses `fwd`. |
+| **Placeholder forwards** | Some provider forwards equal `spot / 1,000,000`. | Replaced by the spot, with a warning. Forwards below half or above twice the spot, and duplicate expiry keys, are rejected. |
+| **Zero curve inconsistent with the quotes** | From 126 business days, 19% to 37% of expiries admit no common forward at the zero-curve discount factor. | The discount factor is moved the minimum distance; see above. |
+| **Spot is not synchronous with the option quotes** | For expiries one to five business days out, the discounted forward differs from `spot` by a median of 4 bp and by more than 10 bp on 13% of expiries. | None: fitting uses the forward. Do not combine `spot` with `fwd` to obtain a dividend yield or a carry. |
+| **Quotes no forward can reconcile** | After the corrections, 0.27% of quotes have a call and a parity-converted put that do not overlap. Between 25 and 125 business days these are 0.1% to 1.3% of quotes. | Kept. The reference call quote takes the midpoint between the two markets; the fit cannot be inside both. |
+| **Locked, crossed and missing quotes** | Rows with a missing bid or ask, or `bid >= ask`. | Removed before pairing. |
+| **Bad days, expiries and contracts** | Individual dates, expiry dates and option symbols with unusable data, for example the 2025-01-09 market closure. | Listed in [`bad.py`](../../src/openqdata/widb/bad.py) and excluded. |
+
+Source: [day.py](../../src/openqdata/widb/day.py) (`consistent_forward`, `consistent_discount_factor`, `enrich_day`).

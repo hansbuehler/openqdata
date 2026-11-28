@@ -215,7 +215,7 @@ def collect_raw_day( ticker : str,
     conn        = WIDBClient()
     secid       = conn.lookup_secid(ticker)
 
-    with verbose.write_t(f"Collecting raw market data for {ticker} on {d}.") as tme:
+    with verbose.write_t(f"Collecting raw market data for {ticker} on {d}."):
         try:
             spot    = conn.spot_price(secid, d, verbose=verbose(1))
         except LookupError as e:
@@ -559,7 +559,6 @@ def collect_raw_day( ticker : str,
         if not (column_data.nunique() == 1):
             raise RuntimeError(f"Internal error: {ticker} {d}: enriched DataFrame column '{c}' is expected to have exactly one unique value, found {column_data.nunique()}. Please contact the authors with an example.")
 
-    num_expiries   = result["expiry_id"].nunique()
     for c in RAW_PER_EXPIRY_FIELDS:
         grouped_unique = result.groupby("expiry_id", sort=False)[c].nunique(dropna=False)
         if not (grouped_unique == 1).all():
@@ -776,7 +775,6 @@ def enrich_day( ticker : str, d : dt.date, raw_data : pd.DataFrame|None = None, 
 
     either_cp   = (put_log_vol>0)|(call_log_vol>0)
     both_cp     = (put_log_vol>0)&(call_log_vol>0)
-    fwd_ref     = data['fwd_ref'].to_numpy().astype(np.float64)
     df_ref      = data['df'].to_numpy().astype(np.float64)
     strike      = data['strike'].to_numpy().astype(np.float64)
     expiries    = data['expiry'].to_numpy()

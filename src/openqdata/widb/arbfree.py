@@ -1,35 +1,23 @@
 """
-Arbitrage-Free Market Data Filter
-=================================
+Daily arbitrage-free fits of WIDB option books
+==============================================
 
-The function :func:`mk_arb_free_day` in this module takes 
-attempts to fit an arbitrage-free fit through the bid/ask prices of the options in a given day.
-It removes strikes and even expiries whenever necessary to achieve this goal.
-
-Massaging data this way is a pre-requisite for any attempts to fit a strictly arbitrage-free model
-to WIDB data.
+:func:`arb_free_model_day` fits an arbitrage-free surface to the full cleaned book of one day and caches the model
+with its fit statistics; :func:`mk_arb_free_day` returns the day's rows with the fitted prices. The fitter removes
+strikes, and whole expiries, where no arbitrage-free price exists within bid/ask.
 
 Example
 -------
     >>> import datetime as dt
-    >>> from openqdata.widb.arbfree import mk_arb_free_day
     >>> from openqdata.arbfree.arbfree import MkArbFree
+    >>> from openqdata.widb.arbfree import mk_arb_free_day
     >>>
-    >>> # Generate arbitrage-free prices for SPX on a specific date
-    >>> df = mk_arb_free_day("SPX", dt.date(2023, 1, 15))
-    >>>
-    >>> # With custom arbitrage-free fitting configuration
-    >>> mk_arb_free_config = MkArbFree(no_arb_mode="surface")
-    >>> df = mk_arb_free_day("SPX", dt.date(2023, 1, 15), mk_arb_free=mk_arb_free_config)
-    >>> print(df[["pure_strike", "mask_arb_free", "pure_fit1_price", "pure_fit1_delta"]])
+    >>> rows = mk_arb_free_day("SPX", dt.date(2023, 1, 17), mk_arb_free=MkArbFree(smoothness=0.1))
+    >>> print(rows[["pure_strike", "mask_arb_free", "pure_fit1_price", "pure_fitX_price"]])
 
-This file's ``main`` can also be used to generate data manually:
+The batch command fits every business day of a period::
 
-```bash
-
-    python -m arbfree SPX RUT NDX --period 2020-05-01 2022-01-31
-```
-
+    python -m openqdata.widb.arbfree SPX --period 2020-05-01 2022-01-31 --smoothness 0.1
 """
 from __future__ import annotations
 
@@ -408,13 +396,6 @@ from openqdata.widb import _cli_defaults
 @click.option('--workers', default=_cli_defaults.workers, help='Number of workers', type=int)
 @click.option('--threading', is_flag=True, help="Use only threading, no multiprocessing")
 @click.option('--refresh', is_flag=True, help="Recompute and overwrite existing fits")
-@click.option(
-    "--no-arb-mode",
-    "arb_mode",
-    type=click.Choice(["surface", "expiry"], case_sensitive=False),
-    default="surface",
-    show_default=True,
-)
 def main(tickers : list[str],
         period : list[dt.datetime],
         population : str,
@@ -424,7 +405,6 @@ def main(tickers : list[str],
         workers : int,
         threading : bool,
         refresh : bool,
-        arb_mode : str,
         ):
     """
     Fit arbitrage-free surfaces for every business day of a period and store fitted rows, models and fit statistics.
@@ -451,7 +431,7 @@ def main(tickers : list[str],
     pool_config        = PoolConfig(num_workers=workers, threading=threading)
     raw_day_filter     = RawDayFilter()
     expiry_filter      = ExpiryFilter()
-    mk_arb_free        = MkArbFree(no_arb_mode=arb_mode, smoothness=smoothness, timeout_seconds=timeout_seconds)
+    mk_arb_free        = MkArbFree(smoothness=smoothness, timeout_seconds=timeout_seconds)
     cache_mode         = "update" if refresh else "on"
     dates              = sorted( set(date_range.get_business_days()) - set(BAD.DAYS_ALL) )
 

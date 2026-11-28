@@ -81,7 +81,6 @@ class OptionsFilter:
 
         assert set(df.columns) >= set(SCHEMA_ENRICHED_DAY), f"Internal error {ticker} {d}: DataFrame has missing columns. Missing: {fmt_list(set(SCHEMA_ENRICHED_DAY) - set(df.columns))}. Please contact the authors with an example."
         assert not df.isna().any().any(), f"Internal error {ticker} {d}: filter resulted in NaN values. Please contact the authors with an example."
-        n_init = len(df)
 
         assert not df.empty, "Internal error - this should have been filtered earlier"
         df = df[df['bdte'] <= self.max_business_days_to_expiry]
