@@ -75,7 +75,7 @@ All days under 60% are at smoothness 0.25. For the full book they are eight days
 Skew is the implied volatility one unit of normalized moneyness below the forward minus that one unit above, for expiries of one to three months. Upside calls are quotes more than half a unit above the forward.
 
 - **The data are sound on these days.** The linear surface fits 99.6% or more of the quotes, so the quotes are free of arbitrage and the forwards are consistent.
-- **The solvers finished.** These fits reproduce the previous run to within a tenth of a point.
+- **They are not solver failures.** On each of these days the fit is within one point of the previous run, which used the other solver order, or better.
 - **The misses are on the upside, and the fit is too high.** 71% to 95% of the calls above the forward are outside, nearly all above the ask. On 2020-03-16, for one to three months, the at-the-money volatility is 71%, the upside quotes are at 51% and the fit is at 57%.
 - **The cause is the skew, not the level of volatility.** Smoothing spreads probability mass over a width set by the at-the-money volatility. With a skew of 14 to 41 volatility points, that width is too large for the upside, where volatility is far lower, and the surface cannot fall as fast as the quotes. Smoothness 0.1 has a narrower width and stays above 75% on every day.
 
