@@ -9,4 +9,5 @@ extensions = ["myst_parser", "sphinx.ext.autodoc"]
 source_suffix = {".md": "markdown"}
 master_doc = "index"
 exclude_patterns = ["_build"]
+myst_heading_anchors = 3  # resolve page.md#heading links between pages
 html_theme = "alabaster"

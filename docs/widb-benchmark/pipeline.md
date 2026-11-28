@@ -64,7 +64,7 @@ Source: [day.py](../../src/openqdata/widb/day.py), [bad.py](../../src/openqdata/
 `MkArbFree` first fits each expiry on its own with a linear model, then fits one arbitrage-free surface across expiries:
 
 - **Per expiry.** The fitter extends the strike range, masks strikes that cannot be fitted within bid/ask, and drops expiries with fewer than 5 usable strikes or unusable boundary slopes.
-- **Surface.** `smoothness=None` (or `0`) gives the linear surface; `0.1` and `0.25` give SANOS surfaces. The objective penalizes distance outside bid/ask in half-spreads, with weight `mid_fit_weight=0.1` on the distance to the mid.
+- **Surface.** `smoothness=None` (or `0`) gives the linear surface; `0.1` and `0.25` give SANOS surfaces. The objective is `0.9 ×` the sum over quotes of the distance outside bid/ask, plus `0.1 ×` the largest distance from the mid per expiry (`mid_fit_weight=0.1`), both in half-spreads. The bid/ask is tightened by 1% of the half-spread, so a fit that can be inside is strictly inside.
 
 `mk_arb_free_day` returns **all rows of the retained expiries**: `mask_arb_free` marks the strikes active in the per-expiry fit, `pure_fit1_*` is the per-expiry fit and `pure_fitX_*` the surface fit. The calibration quotes `pure_bid_price` / `pure_ask_price` are never replaced by fitted values.
 
@@ -124,23 +124,28 @@ Source: [options_filter.py](../../src/openqdata/widb/options_filter.py), [sanos.
 `python -m openqdata.widb.arbfree` fits every business day of a period and caches the model, its fit statistics and the fitted rows:
 
 ```sh
-python -m openqdata.widb.arbfree SPX --period 2005-01-03 2025-08-29 --workers 12                                     # all, linear
-python -m openqdata.widb.arbfree SPX --period 2005-01-03 2025-08-29 --workers 12 --smoothness 0.1                    # all, eta 0.1
-python -m openqdata.widb.arbfree SPX --period 2005-01-03 2025-08-29 --workers 12 --population flt --smoothness 0.25  # flt, eta 0.25
+python -m openqdata.widb.arbfree SPX --period 2005-01-03 2025-08-29 \
+    --population all --population flt --smoothness 0.1 --smoothness 0 --smoothness 0.25 \
+    --timeout-seconds 1800 --timeout-seconds 3600 --timeout-seconds 7200 \
+    --workers 12 --threads 2 --report spx-timing.md
 ```
+
+This is the complete run behind the published SPX results: six passes, one per option set and smoothness, in the order given.
 
 | Option | Meaning |
 |---|---|
-| `--population` | `all` (default) or `flt`. |
-| `--smoothness` | SANOS smoothness; omit, or pass 0, for the linear surface. |
-| `--timeout-seconds` | Solver time limit per fit. |
+| `--population` | `all` (default) or `flt`; repeat for both. |
+| `--smoothness` | SANOS smoothness, 0 (default) for the linear surface; repeat for several. |
+| `--timeout-seconds` | Solver time limit per fit. Repeat with longer limits: the days which failed are fitted again with the next limit. |
+| `--workers`, `--threads` | Worker processes and numerical threads per worker (2 by default). Keep workers × threads within the number of cores. |
+| `--report` | Write the timing table to this file: days, failures, wall time and worker time per pass. It is rewritten after every pass. |
 | `--exclude-halfdays` | Leave out NYSE early-close days, which are included by default. |
 | `--refresh` | Recompute and overwrite existing fits. |
-| `--workers`, `--threading` | Size and kind of the worker pool. |
+| `--threading` | Use threads instead of worker processes. |
 
-Completed days are read from the cache, so an interrupted run resumes where it stopped. A failed day does not stop the run: every failure is listed at the end and the command exits with status 1.
+Completed days are read from the cache, so an interrupted run resumes where it stopped. A failed day does not stop the run: every day that still fails at the longest limit is listed at the end, and the command exits with status 1.
 
-Run each worker with two numerical threads (`OMP_NUM_THREADS=2`, `OPENBLAS_NUM_THREADS=2`, `MKL_NUM_THREADS=2`, `RAYON_NUM_THREADS=2`) and no more workers than half the cores. Without the limit every worker starts one thread per core and the fits slow each other down severalfold.
+The thread limit matters: without it every worker starts one thread per core, and the fits slow each other down.
 
 Read the results back through the same cached functions:
 

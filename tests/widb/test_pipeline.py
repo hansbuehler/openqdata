@@ -831,8 +831,31 @@ def test_batch_command_reports_failed_days_and_continues(monkeypatch) -> None:
     assert result.exit_code == 1
     assert sorted(done) == [("model", date(2005, 11, 21)), ("model", date(2005, 11, 23)), ("rows", date(2005, 11, 21)), ("rows", date(2005, 11, 23))]
     assert "FAILED SPX 2005-11-22" in result.output and "solver exploded" in result.output
-    monkeypatch.setattr(arbfree, "arb_free_model_day", lambda ticker, d, **kwargs: None)
-    assert CliRunner().invoke(arbfree.main, ["SPX", "--period", "2005-11-21", "2005-11-23", "--workers", "1", "--threading"]).exit_code == 0
+    assert "| SPX | all | 0 | 300 | 3 | 1 |" in result.output             # the timing table of the pass
+
+
+def test_batch_command_retries_failed_days_with_longer_limits_and_writes_the_timing_report(monkeypatch, tmp_path) -> None:
+    from click.testing import CliRunner
+
+    import openqdata.widb.sanos  # noqa: F401  (resolve its cache dependencies before patching)
+    calls = []
+    def model(ticker, d, mk_arb_free, **kwargs):
+        calls.append((mk_arb_free.smoothness, mk_arb_free.timeout_seconds, d))
+        if d == date(2005, 11, 22) and mk_arb_free.timeout_seconds < 30.:
+            raise RuntimeError("time limit")
+    monkeypatch.setattr(arbfree, "arb_free_model_day", model)
+    monkeypatch.setattr(arbfree, "mk_arb_free_day", lambda ticker, d, **kwargs: None)
+    report = tmp_path / "timing.md"
+    args = ["SPX", "--period", "2005-11-21", "2005-11-23", "--workers", "1", "--threading", "--smoothness", "0", "--smoothness", "0.1"]
+    result = CliRunner().invoke(arbfree.main, args + ["--timeout-seconds", "10", "--timeout-seconds", "30", "--timeout-seconds", "90", "--report", str(report)])
+    assert result.exit_code == 0
+    # each smoothness is one pass; only the failed day is fitted again, and a limit which is not needed is not used
+    days = [date(2005, 11, 21), date(2005, 11, 22), date(2005, 11, 23)]
+    assert calls == [(eta, 10., d) for d in days for eta in [None]] + [(None, 30., days[1])] + [(.1, 10., d) for d in days] + [(.1, 30., days[1])]
+    table = report.read_text()
+    assert "| SPX | all | 0 | 10 | 3 | 1 |" in table and "| SPX | all | 0.1 | 30 | 1 | 0 |" in table and table.count("\n") == 6
+    # without a longer limit the failure stands
+    assert CliRunner().invoke(arbfree.main, args + ["--timeout-seconds", "10"]).exit_code == 1
 
 
 def test_fit_statistics_evaluates_cached_daily_fits_on_both_option_sets(monkeypatch) -> None:

@@ -384,40 +384,65 @@ import click
 
 from openqdata.widb import _cli_defaults
 
+#: Environment variables which limit the numerical threads of a worker process.
+THREAD_VARIABLES = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "RAYON_NUM_THREADS")
+
+
+def timing_table(passes: list[dict]) -> str:
+    """Markdown table of the passes of one batch run: one row per option set, smoothness and time limit."""
+    lines = ["| Ticker | Option set | Smoothness | Time limit (s) | Days | Failed | Wall time | Worker time |",
+             "|---|---|---:|---:|---:|---:|---:|---:|"]
+    for r in passes:
+        lines.append(f"| {r['ticker']} | {r['population']} | {0 if r['smoothness'] is None else r['smoothness']:g} | {r['timeout_seconds']:g} | "
+                     f"{r['days']:,} | {r['failed']:,} | {r['wall_seconds']/3600.:.2f} h | {r['worker_seconds']/3600.:.2f} h |")
+    return "\n".join(lines) + "\n"
+
 
 @click.command()
 @click.argument("tickers", nargs=-1, required=True)
 @click.option("--period",nargs=2, type=click.DateTime(formats=["%Y-%m-%d"]), default=_cli_defaults.period, metavar="START END", help="Period YYYY-MM-DD YYYY-MM-DD")
-@click.option('--population', type=click.Choice(["all", "flt"]), default="all", show_default=True,
-              help="'all': fit the full cleaned book. 'flt': fit the eligible-option selection (at most 1,000 options; much faster)")
-@click.option('--smoothness', type=float, default=None, help="SANOS smoothness eta (e.g. 0.1, 0.25); omit or 0 for the linear surface")
-@click.option('--timeout-seconds', 'timeout_seconds', type=float, default=MkArbFree.timeout_seconds, show_default=True, help="Solver time limit per fit")
+@click.option('--population', 'populations', type=click.Choice(["all", "flt"]), multiple=True, default=("all",), show_default=True,
+              help="Option set to fit; repeat for several. 'all': the full cleaned book. 'flt': the reduced set (at most 1,000 options; much faster)")
+@click.option('--smoothness', 'smoothnesses', type=float, multiple=True, default=(0.,), show_default=True,
+              help="SANOS smoothness eta (e.g. 0.1, 0.25), 0 for the linear surface; repeat for several")
+@click.option('--timeout-seconds', 'timeouts', type=float, multiple=True, default=(MkArbFree.timeout_seconds,), show_default=True,
+              help="Solver time limit per fit; repeat with longer limits to retry the days which failed")
 @click.option('--exclude-halfdays', 'exclude_halfdays', is_flag=True, help="Exclude NYSE early-close days (included by default)")
 @click.option('--workers', default=_cli_defaults.workers, help='Number of workers', type=int)
+@click.option('--threads', default=2, show_default=True, type=int, help="Numerical threads per worker; workers x threads should not exceed the number of cores")
 @click.option('--threading', is_flag=True, help="Use only threading, no multiprocessing")
 @click.option('--refresh', is_flag=True, help="Recompute and overwrite existing fits")
+@click.option('--report', type=click.Path(dir_okay=False), default=None, help="Write the timing table of this run to this Markdown file")
 def main(tickers : list[str],
         period : list[dt.datetime],
-        population : str,
-        smoothness : float | None,
-        timeout_seconds : float,
+        populations : tuple[str, ...],
+        smoothnesses : tuple[float, ...],
+        timeouts : tuple[float, ...],
         exclude_halfdays : bool,
         workers : int,
+        threads : int,
         threading : bool,
         refresh : bool,
+        report : str | None,
         ):
     """
     Fit arbitrage-free surfaces for every business day of a period and store fitted rows, models and fit statistics.
 
+    Every combination of ticker, option set and smoothness is one pass over the period, in the order given.
     Completed days are read from the cache, so an interrupted run resumes where it stopped.
-    A day that fails does not stop the run: every failure is reported at the end and the command exits with status 1.
+    A day that fails does not stop the run. With several time limits, the days which failed are fitted again with
+    the next limit. Every remaining failure is reported at the end and the command exits with status 1.
     """
     verify_inp( len(tickers) > 0, "At least one ticker must be specified")
     verify_inp( period is not None and len(period) == 2, "A start and end date must be specified")
-    verify_inp( timeout_seconds > 0., lambda: f"'timeout_seconds' must be positive, found {timeout_seconds}")
+    verify_inp( all( t > 0. for t in timeouts ), lambda: f"Time limits must be positive, found {fmt_list(timeouts)}")
+    verify_inp( threads > 0, lambda: f"'threads' must be positive, found {threads}")
 
+    import os
     import sys
+    import time
     import traceback
+    from pathlib import Path
 
     from cdxcore.jcpool import JCPool
 
@@ -426,58 +451,83 @@ def main(tickers : list[str],
     from openqdata.widb.bad import BAD
     from openqdata.widb.sanos import fit_sanos_day, fit_sanos_model_day
 
+    # worker processes inherit the environment: without a limit each one starts a thread per core
+    for name in THREAD_VARIABLES:
+        os.environ[name] = str(threads)
+
     start, end         = period
     date_range         = DateRange(start=to_date(start), end=to_date(end), exclude_half_days=exclude_halfdays)
     pool_config        = PoolConfig(num_workers=workers, threading=threading)
     raw_day_filter     = RawDayFilter()
     expiry_filter      = ExpiryFilter()
-    mk_arb_free        = MkArbFree(smoothness=smoothness, timeout_seconds=timeout_seconds)
-    cache_mode         = "update" if refresh else "on"
     dates              = sorted( set(date_range.get_business_days()) - set(BAD.DAYS_ALL) )
 
     verbose = Context.all
-    verbose.write(lambda: f"Computing '{population}' arb-free fits for tickers {fmt_list(tickers)} from {fmt_date(start)} to {fmt_date(end)} {'excluding' if date_range.exclude_half_days else 'including'} half days. Total business days: {len(dates)}.")
-    verbose.report(1,lambda: f"Arb-free config: {mk_arb_free}; solver time limit {timeout_seconds:g}s")
+    verbose.write(lambda: f"Fitting {fmt_list(tickers)} from {fmt_date(start)} to {fmt_date(end)} {'excluding' if date_range.exclude_half_days else 'including'} half days: {len(dates)} business days.")
+    verbose.report(1,lambda: f"Option sets {fmt_list(populations)}; smoothness {fmt_list(smoothnesses)}; solver time limits {fmt_list(timeouts)}s")
     verbose.report(1,lambda: f"Raw Day Filter: {raw_day_filter}")
     verbose.report(1,lambda: f"Expiry filter: {expiry_filter}")
-    verbose.report(1,lambda: f"Pool config: {pool_config}")
+    verbose.report(1,lambda: f"Pool config: {pool_config}, {threads} numerical threads per worker")
 
-    pool = JCPool(num_workers=pool_config.num_workers, threading=pool_config.threading)
-    failures : list[tuple[str, dt.date, str]] = []
+    pool   = JCPool(num_workers=pool_config.num_workers, threading=pool_config.threading)
+    passes : list[dict] = []
+    failures : list[tuple[str, str, float, dt.date, str]] = []
 
-    for it, ticker in enumerate(tickers):
-        def processing( *, ticker, d ):
-            # Returns None on success, otherwise the error: one bad day must not stop the run.
-            try:
-                kwargs = dict(raw_day_filter=raw_day_filter, expiry_filter=expiry_filter, override_cache_mode=cache_mode,
-                              raise_if_bad_day=False, verbose=Context.quiet, cache_generate_only=True)
-                if population == "all":
-                    arb_free_model_day( ticker, d, mk_arb_free=mk_arb_free, **kwargs )
-                    mk_arb_free_day( ticker, d, mk_arb_free=mk_arb_free, **kwargs )
-                else:
-                    fit_sanos_model_day( ticker, d, mk_arb_free, **kwargs )
-                    fit_sanos_day( ticker, d, mk_arb_free, **kwargs )
-                return None
-            except Exception as error:
-                return f"{type(error).__name__}: {error}\n{traceback.format_exc()}"
+    def processing( *, ticker, d, population, mk_arb_free, cache_mode ):
+        # Returns the time taken and the error, None on success: one bad day must not stop the run.
+        t0 = time.time()
+        try:
+            kwargs = dict(raw_day_filter=raw_day_filter, expiry_filter=expiry_filter, override_cache_mode=cache_mode,
+                          raise_if_bad_day=False, verbose=Context.quiet, cache_generate_only=True)
+            if population == "all":
+                arb_free_model_day( ticker, d, mk_arb_free=mk_arb_free, **kwargs )
+                mk_arb_free_day( ticker, d, mk_arb_free=mk_arb_free, **kwargs )
+            else:
+                fit_sanos_model_day( ticker, d, mk_arb_free, **kwargs )
+                fit_sanos_day( ticker, d, mk_arb_free, **kwargs )
+            return dict(seconds=time.time() - t0, error=None)
+        except Exception as error:
+            return dict(seconds=time.time() - t0, error=f"{type(error).__name__}: {error}\n{traceback.format_exc()}")
 
-        with verbose.write_t(lambda: f"\rProcessing ticker {it+1}/{len(tickers)} {ticker} from {fmt_date(date_range.start)} to {fmt_date(date_range.end)}:", end='') as tme:
-            cnt = 0
-            for d, error in pool.parallel( { d: pool.delayed(processing)(ticker=ticker, d=d) for d in dates } ):
-                cnt += 1
-                if error is not None:
-                    failures.append((ticker, d, error))
-                    verbose.write(f"\r*** FAILED {ticker} {fmt_date(d)}: {error.splitlines()[0]}")
-                if tme.interval_test(1.):
-                    verbose.write(f"\rProcessing ticker {it+1}/{len(tickers)} '{ticker}' date {cnt}/{len(dates)} {fmt_date(d)}; {len(failures)} failed. So far this took {tme}...", end='')
-            verbose.write(f"\rProcessed ticker {it+1}/{len(tickers)} '{ticker}' for all {len(dates)} dates. This took {tme}.")
+    for ticker in tickers:
+        for population in populations:
+            for smoothness in smoothnesses:
+                todo, failed = dates, {}
+                for attempt, timeout_seconds in enumerate(timeouts):
+                    mk_arb_free = MkArbFree(smoothness=smoothness, timeout_seconds=timeout_seconds)
+                    # a refresh recomputes once; the retries only fit what is still missing
+                    cache_mode  = "update" if refresh and attempt == 0 else "on"
+                    label       = f"{ticker} '{population}' smoothness {0 if mk_arb_free.smoothness is None else mk_arb_free.smoothness:g}, time limit {timeout_seconds:g}s"
+                    failed, worker_seconds = {}, 0.
+                    with verbose.write_t(lambda: f"\r{label}: {len(todo)} days:", end='') as tme:
+                        cnt = 0
+                        jobs = { d: pool.delayed(processing)(ticker=ticker, d=d, population=population, mk_arb_free=mk_arb_free, cache_mode=cache_mode) for d in todo }
+                        for d, result in pool.parallel( jobs ):
+                            cnt += 1
+                            worker_seconds += result['seconds']
+                            error = result['error']
+                            if error is not None:
+                                failed[d] = error
+                                verbose.write(f"\r*** FAILED {ticker} {fmt_date(d)}: {error.splitlines()[0]}")
+                            if tme.interval_test(1.):
+                                verbose.write(f"\r{label}: day {cnt}/{len(todo)} {fmt_date(d)}; {len(failed)} failed. So far this took {tme}...", end='')
+                        verbose.write(f"\r{label}: {len(todo)} days, {len(failed)} failed. This took {tme}.")
+                        passes.append(dict(ticker=ticker, population=population, smoothness=mk_arb_free.smoothness, timeout_seconds=timeout_seconds,
+                                           days=len(todo), failed=len(failed), wall_seconds=tme.seconds, worker_seconds=worker_seconds))
+                    if report is not None:
+                        Path(report).write_text(timing_table(passes))      # kept up to date: a long run can be read while it runs
+                    if not failed:
+                        break
+                    todo = sorted(failed)
+                failures += [ (ticker, population, smoothness, d, error) for d, error in failed.items() ]
 
+    verbose.write(timing_table(passes))
     if failures:
         verbose.write(f"*** {len(failures)} day(s) FAILED and have no fit:")
-        for ticker, d, error in failures:
-            verbose.write(f"*** {ticker} {fmt_date(d)}: {error}")
+        for ticker, population, smoothness, d, error in failures:
+            verbose.write(f"*** {ticker} '{population}' smoothness {smoothness:g} {fmt_date(d)}: {error}")
         sys.exit(1)
-    verbose.write(f"All {len(tickers)} tickers processed without failures.")
+    verbose.write("All passes completed without failures.")
 
 if __name__ == "__main__":
     main()

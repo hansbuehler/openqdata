@@ -420,7 +420,7 @@ class ArbFreePricer(PrettyObject):
                 mdensities_t = self.mdensities[t]
                 assert mstrikes_t.shape == mdensities_t.shape, f"Internal error: 'mstrikes[{t}]' and 'mdensities[{t}]' must have the same shape, but found {mstrikes_t.shape} and {mdensities_t.shape}"
 
-@version("0.52", dependencies=[ArbFreePricer])
+@version("0.53", dependencies=[ArbFreePricer])
 @dataclass(frozen=True)
 class MkArbFree:
     """
@@ -460,7 +460,7 @@ class MkArbFree:
     _eps_price            : float = 1E-6
     _eps_density          : float = 1E-7
     _eps_dens_1           : float = 1E-4 #: (expert use only) What passes as ``sum(p)==1`` and ``p@K==1`` for the fitted density.
-    _eps_no_arb           : float = 0.01 #: % half spread to tighten fit.
+    _eps_no_arb           : float = 0.01 #: The fit is asked to stay inside bid/ask by this fraction of the half spread.
 
     def __post_init__(self):
         if self.smoothness is not None and self.smoothness == 0.:
@@ -962,10 +962,11 @@ class MkArbFree:
                 whalf_spread = np.maximum( half_spread, self.min_half_spread ) / average_hspread
 
                 if hard_fit:
-                    constraints += [ fit_mid <= ask_t - half_spread * (1.-self._eps_no_arb),
-                                     fit_mid >= bid_t + half_spread * (1.-self._eps_no_arb) ]
+                    constraints += [ fit_mid <= ask_t - half_spread * self._eps_no_arb,
+                                     fit_mid >= bid_t + half_spread * self._eps_no_arb ]
 
-                # slack variable version  *should* be better..?
+                # A slack per quote: zero while the fit is inside the (slightly tightened) bid/ask, otherwise the
+                # distance outside in weighted half spreads.
                 guess_fit    = CX[mask_t,:] @ xguess_t if not xguess_t is None else None
                 if eff_mid_fit_weight < 1.:
                     e_init = np.clip( np.maximum( guess_fit - ask_t, bid_t - guess_fit ) / whalf_spread, 0., None) if guess_fit is not None else None
@@ -974,8 +975,8 @@ class MkArbFree:
                     variables += [ (e_box, None) ]
 
                     constraints += [
-                        fit_mid <= ask_t - half_spread * (1.-self._eps_no_arb) + cp.multiply(whalf_spread, e_box),
-                        fit_mid >= bid_t + half_spread * (1.-self._eps_no_arb) - cp.multiply(whalf_spread, e_box)
+                        fit_mid <= ask_t - half_spread * self._eps_no_arb + cp.multiply(whalf_spread, e_box),
+                        fit_mid >= bid_t + half_spread * self._eps_no_arb - cp.multiply(whalf_spread, e_box)
                     ]
 
                     objective += (1. - eff_mid_fit_weight) * cp.sum(e_box)

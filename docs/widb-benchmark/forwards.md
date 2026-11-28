@@ -87,6 +87,6 @@ These are properties of the WRDS/OptionMetrics inputs that the pipeline corrects
 | **Spot is not synchronous with the option quotes** | For expiries one to five business days out, the discounted forward differs from `spot` by a median of 4 bp and by more than 10 bp on 13% of expiries. | None: fitting uses the forward. Do not combine `spot` with `fwd` to obtain a dividend yield or a carry. |
 | **Quotes no forward can reconcile** | After the corrections, 0.27% of quotes have a call and a parity-converted put that do not overlap. Between 25 and 125 business days these are 0.1% to 1.3% of quotes. | Kept. The reference call quote takes the midpoint between the two markets; the fit cannot be inside both. |
 | **Locked, crossed and missing quotes** | Rows with a missing bid or ask, or `bid >= ask`. | Removed before pairing. |
-| **Bad days, expiries and contracts** | Individual dates, expiry dates and option symbols with unusable data, for example the 2025-01-09 market closure. | Listed in [`bad.py`](../../src/openqdata/widb/bad.py) and excluded. |
+| **Bad days, expiries and contracts** | Individual dates and option symbols with unusable data, and irregular expiry dates such as the 2025-01-09 market closure. | Dates and symbols are listed in `BAD` in [`bad.py`](../../src/openqdata/widb/bad.py), expiry dates in `IRREGULAR_EXPIRES` in [`day.py`](../../src/openqdata/widb/day.py). All are excluded. |
 
 Source: [day.py](../../src/openqdata/widb/day.py) (`consistent_forward`, `consistent_discount_factor`, `enrich_day`).
