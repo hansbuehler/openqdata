@@ -416,6 +416,7 @@ class SanosLPSolver:
     timeout_seconds      : float = 60*5. # timeout in seconds
     algorithm            : Literal["simplex", "ipm", "clarabel"] = "simplex"
     simplex_strategy     : int = 1
+    no_fallback          : bool = False  # do not try the fallback solver if this one fails
     _debug_verbose_cvxpy : set[str] | bool | None = None  # Turn 'verbose' on for cvxpy, optionally scoped by solver mode
 
     def __post_init__(self) -> None:
@@ -530,6 +531,7 @@ class SanosLPSolver:
                 prob_status not in ("infeasible", "infeasible_inaccurate")
                 and not is_fallback
                 and self.algorithm != "clarabel"
+                and not self.no_fallback
             ):
                 warnings.warn(
                     f"{message()}Primary solver returned {prob_status} without a verified feasible iterate. "

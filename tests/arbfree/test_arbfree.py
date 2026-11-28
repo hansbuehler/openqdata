@@ -166,15 +166,15 @@ def test_mk_arbfree_smooth_surface_keeps_linear_expiry_fit() -> None:
     _assert_surface_result_invariants(result, expiries, strikes, bids, asks, fitsx_within_quotes=True, calendar_tolerance=1e-8)
 
 
-@pytest.mark.parametrize("smoothness,expected", [(None, {"HIGHS"}), (.25, {"CLARABEL"})])
+@pytest.mark.parametrize("smoothness,expected", [(None, {"HIGHS simplex"}), (.25, {"HIGHS ipm"})])
 def test_mk_arbfree_surface_solver_choice(monkeypatch, smoothness, expected) -> None:
-    """Smooth surface fits use the interior-point solver directly; linear ones use simplex."""
+    """Both start with HiGHS: smooth surface fits with its interior-point method, linear ones with simplex."""
     import cvxpy as cp
     expiries, strikes, bids, asks = surface_sample(False)
     used, solve = [], cp.Problem.solve
 
     def recording_solve(self, *args, **kwargs):
-        used.append((len(self.variables()), kwargs["solver"]))
+        used.append((len(self.variables()), f"{kwargs['solver']} {kwargs['highs_options']['solver']}"))
         return solve(self, *args, **kwargs)
 
     monkeypatch.setattr(cp.Problem, "solve", recording_solve)
@@ -185,7 +185,7 @@ def test_mk_arbfree_surface_solver_choice(monkeypatch, smoothness, expected) -> 
     assert most >= len(expiries)
     assert {solver for n, solver in used if n == most} == expected
     # per-expiry fits stay linear and therefore on simplex
-    assert {solver for n, solver in used if n < most} <= {"HIGHS"}
+    assert {solver for n, solver in used if n < most} <= {"HIGHS simplex"}
 
 
 @pytest.mark.parametrize("smoothness", [None, .25])
@@ -259,3 +259,46 @@ def test_make_extended_strikes_respects_previous_boundaries() -> None:
     np.testing.assert_allclose(xstrikes[1:-1], strikes, rtol=0.0, atol=0.0)
     np.testing.assert_allclose(xstrikes[[0, -1]], np.array([0.25, 1.5]), rtol=0.0, atol=1e-12)
     assert notice is None
+
+
+@pytest.mark.parametrize("threshold,second,expected_calls", [
+    (.9, None, ["ipm"]),                                   # an early stop with a good fit is kept
+    (1.01, (True, "optimal"), ["ipm", "clarabel"]),             # a poor early stop runs the other solver
+    (1.01, (False, "user_limit"), ["ipm", "clarabel"]),         # the other solver fails: the first result is kept
+])
+def test_surface_fit_runs_other_solver_after_poor_early_stop(monkeypatch, threshold, second, expected_calls) -> None:
+    """The toy surface fits every quote, so the threshold decides whether its early stop counts as poor."""
+    import openqdata.arbfree.arbfree as module
+    expiries, strikes, bids, asks = surface_sample(False)
+    real, calls = module.SanosLPSolver, []
+
+    class Solver:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+
+        def __call__(self, **kwargs):
+            if self.kwargs["algorithm"] == "simplex":           # the linear per-expiry fits
+                return real(**self.kwargs)(**kwargs)
+            calls.append(self.kwargs["algorithm"])
+            if len(calls) == 1:
+                assert real(**{**self.kwargs, "algorithm": "simplex"})(**kwargs)[0]
+                return True, "user_limit", False
+            assert self.kwargs["no_fallback"] is True
+            if not second[0]:
+                for variable, _ in kwargs["variables"]:         # a failed solver leaves no usable values
+                    variable.value = None
+                return False, second[1], False
+            assert real(**{**self.kwargs, "algorithm": "simplex", "no_fallback": False})(**kwargs)[0]
+            return True, second[1], False
+
+    monkeypatch.setattr(module, "SanosLPSolver", Solver)
+    monkeypatch.setattr(module, "EARLY_STOP_MIN_WITHIN", threshold)
+    import warnings
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = MkArbFree("surface", smoothness=.25)(expiries, strikes, bids, asks, verbose=Context.quiet)
+
+    assert calls == expected_calls
+    messages = [str(w.message) for w in caught]
+    assert any("running the other solver" in m for m in messages) == (len(expected_calls) == 2)
+    _assert_surface_result_invariants(result, expiries, strikes, bids, asks, fitsx_within_quotes=True, calendar_tolerance=1e-8)

@@ -58,7 +58,7 @@ def fit_statistics(ticker: str, date_range: DateRange, *,
     fit raises :class:`LookupError` unless ``skip_missing`` is set, in which case it is left out.
     """
     verify_inp(population in POPULATIONS, lambda: f"'population' must be one of {POPULATIONS}, found {population!r}")
-    days = sorted(set(date_range.get_business_days()) - set(BAD.DAYS_ALL))
+    days = sorted(set(date_range.get_business_days()) - set(BAD.DAYS_ALL) - BAD.DAYS_TICKER.get(ticker, set()))
     rows, missing = {}, []
     for d in days:
         kwargs = dict(raw_day_filter=raw_day_filter, expiry_filter=expiry_filter, override_cache_mode="cacheonly")

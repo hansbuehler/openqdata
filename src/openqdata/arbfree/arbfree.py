@@ -47,6 +47,9 @@ from openqdata.arbfree.sanos_tools import (
 )
 from openqdata.biz_calendar import DAYS_PER_YEAR, ONE_MINUTE
 
+#: If a surface solver stops early with fewer than this share of quotes within bid/ask, the other solver is run.
+EARLY_STOP_MIN_WITHIN = 0.9
+
 
 @version("0.81")
 class ArbFreePricer(PrettyObject):
@@ -417,7 +420,7 @@ class ArbFreePricer(PrettyObject):
                 mdensities_t = self.mdensities[t]
                 assert mstrikes_t.shape == mdensities_t.shape, f"Internal error: 'mstrikes[{t}]' and 'mdensities[{t}]' must have the same shape, but found {mstrikes_t.shape} and {mdensities_t.shape}"
 
-@version("0.51", dependencies=[ArbFreePricer])
+@version("0.52", dependencies=[ArbFreePricer])
 @dataclass(frozen=True)
 class MkArbFree:
     """
@@ -996,17 +999,51 @@ class MkArbFree:
                 xdensities.append(q_t)
                 CXs.append(CX)
 
-            # A smooth surface couples every strike of every expiry. The simplex method rarely finishes such a
-            # problem within the time limit, so it goes to the interior-point solver directly.
-            smooth = not (force_linear or self.smoothness is None)
-            success, status, fell_back = SanosLPSolver(timeout_seconds=self.timeout_seconds,
-                                                       algorithm="clarabel" if smooth else "simplex",
-                                                       _debug_verbose_cvxpy=self._debug_verbose_cvxpy)(
-                                                           objective=objective,
-                                                           variables=variables, 
-                                                           constraints=constraints, 
-                                                           message_context=lambda : message(False), 
-                                                           verbose=verbose )
+            # HiGHS first, Clarabel second. A smooth surface couples every strike of every expiry; the simplex
+            # method rarely finishes such a problem within the time limit, so HiGHS uses its interior-point method.
+            smooth  = not (force_linear or self.smoothness is None)
+            primary = "ipm" if smooth else "simplex"
+
+            def solve( algorithm : str, no_fallback : bool = False ):
+                return SanosLPSolver(timeout_seconds=self.timeout_seconds,
+                                     algorithm=algorithm,
+                                     no_fallback=no_fallback,
+                                     _debug_verbose_cvxpy=self._debug_verbose_cvxpy)(
+                                         objective=objective,
+                                         variables=variables,
+                                         constraints=constraints,
+                                         message_context=lambda : message(False),
+                                         verbose=verbose )
+
+            def share_within() -> float:
+                """ Share of the fitted quotes whose current fit lies within bid/ask """
+                inside = total = 0
+                for t in range(T):
+                    mask_t  = masks[t] if not masks is None else slice(None,None)
+                    fit_t   = CXs[t][mask_t,:] @ xdensities[t].value
+                    inside += int(np.sum( (fit_t >= bids[t][mask_t] - 1E-9) & (fit_t <= asks[t][mask_t] + 1E-9) ))
+                    total  += len(fit_t)
+                return inside / max(1, total)
+
+            success, status, fell_back = solve( primary )
+
+            # A solver which stopped early returns a point which satisfies the constraints but need not be close
+            # to the optimum. If fewer than EARLY_STOP_MIN_WITHIN of the quotes are fitted, the other solver runs
+            # and the better of the two results is kept.
+            if success and status != "optimal" and not fell_back:
+                share = share_within()
+                if share < EARLY_STOP_MIN_WITHIN:
+                    other = "clarabel"
+                    kept  = [ v.value.copy() for v, _ in variables ]
+                    warnings.warn(f"{message()}Solver stopped early with status '{status}' and {share*100.:.1f}% of quotes within bid/ask; running the other solver ('{other}').")
+                    success2, status2, _ = solve( other, no_fallback=True )
+                    share2 = share_within() if success2 else -1.
+                    if success2 and ( status2 == "optimal" or share2 > share ):
+                        status, fell_back = status2, True
+                    else:
+                        for (v, _), value in zip( variables, kept ):
+                            v.value = value
+
             if fell_back:
                 verbose.write(lambda : f"had to fall back to a slower solver... ", head=False, end='' )
 

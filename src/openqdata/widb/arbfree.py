@@ -117,6 +117,10 @@ def _market_groups(ticker: str, d: dt.date, data: pd.DataFrame):
     return unique_expiry_ids, grouped_frames, np.asarray(expiries, dtype=np.float64), strikes, bids, asks
 
 
+#: A day fit with fewer than this share of quotes within bid/ask is a failure: it raises and is not stored.
+FAIL_MIN_WITHIN = 0.6
+
+
 def fit_model(ticker: str, d: dt.date, data: pd.DataFrame, mk_arb_free: MkArbFree, verbose: Context = Context.quiet) -> dict:
     """Fit ``mk_arb_free`` to enriched rows and return the model with its fit statistics.
 
@@ -128,6 +132,9 @@ def fit_model(ticker: str, d: dt.date, data: pd.DataFrame, mk_arb_free: MkArbFre
       ``num_options``, ``num_input_expiries``, ``num_expiries``, ``dropped_expiry_ids``,
       ``num_outside`` and ``fraction_outside`` (outside bid/ask), ``mean_excess`` and ``median_excess``
       (conditional on being outside, in half-spreads), ``run_time_expiry`` and ``run_time_surface`` (seconds).
+
+    The fit fails with :class:`RuntimeError` if the fitter finds no point which satisfies its constraints within
+    numerical tolerance, or if fewer than ``FAIL_MIN_WITHIN`` of the quotes end up within bid/ask.
     """
     unique_expiry_ids, _, expiries, strikes, bids, asks = _market_groups(ticker, d, data)
     model = mk_arb_free(expiries=expiries, strikes=strikes, bids=bids, asks=asks,
@@ -147,6 +154,9 @@ def fit_model(ticker: str, d: dt.date, data: pd.DataFrame, mk_arb_free: MkArbFre
     errors = np.concatenate(fit.fit_errs)
     stats |= dict(num_outside=int((errors > 0.).sum()), fraction_outside=float(fit.pcnt_fit),
                   mean_excess=float(fit.mean_err), median_excess=float(fit.median_err))
+    within = 1. - stats["fraction_outside"]
+    if within < FAIL_MIN_WITHIN:
+        raise RuntimeError(f"{ticker} {d}: fit failed: only {within*100.:.1f}% of quotes are within bid/ask, below the minimum of {FAIL_MIN_WITHIN*100.:g}%.")
     return dict(empty=False, model=model.to_dict(), stats=stats)
 
 
