@@ -9,10 +9,9 @@ strikes, and whole expiries, where no arbitrage-free price exists within bid/ask
 Example
 -------
     >>> import datetime as dt
-    >>> from openqdata.arbfree.arbfree import MkArbFree
-    >>> from openqdata.widb.arbfree import mk_arb_free_day
+    >>> from openqdata.widb.arbfree import fit_config, mk_arb_free_day
     >>>
-    >>> rows = mk_arb_free_day("SPX", dt.date(2023, 1, 17), mk_arb_free=MkArbFree(smoothness=0.1))
+    >>> rows = mk_arb_free_day("SPX", dt.date(2023, 1, 17), mk_arb_free=fit_config(0.1))
     >>> print(rows[["pure_strike", "mask_arb_free", "pure_fit1_price", "pure_fitX_price"]])
 
 The batch command fits every business day of a period::
@@ -103,6 +102,28 @@ def _market_groups(ticker: str, d: dt.date, data: pd.DataFrame):
         warnings.warn("*** Error:\n"+text)
         assert np.min( np.diff(expiries) ) > 0, f"{ticker} {d}: expiries are expected to be strictly increasing."
     return unique_expiry_ids, grouped_frames, np.asarray(expiries, dtype=np.float64), strikes, bids, asks
+
+
+#: Fit settings of the WIDB benchmark data per smoothness (None is the linear surface); see :func:`fit_config`.
+FIT_SETTINGS = {
+    None: dict(mid_fit_weight=1.),                                                      # mid fit: as good as the bid/ask fit here, and faster
+    0.1:  dict(mid_fit_weight=0.01, reweight_max_iter=4, reweight_min_within=0.9),      # bid/ask fit, reweighted on the few days below 90%
+    0.25: dict(mid_fit_weight=1., reweight_max_iter=4, reweight_min_within=0.75),       # mid fit, reweighted on days below 75%
+}
+
+
+def fit_config(smoothness: float | None = None, **overrides) -> MkArbFree:
+    """
+    The fit configuration of the WIDB benchmark data for a smoothness level.
+
+    The stored fits are identified by their configuration, so the batch command, the fit statistics and any reader
+    must use the same one: ``arb_free_model_day("SPX", d, mk_arb_free=fit_config(0.1))``. The settings per smoothness
+    are in :data:`FIT_SETTINGS`; a smoothness not listed there uses the settings of 0.1. ``overrides`` replace
+    individual :class:`MkArbFree` fields, for example ``timeout_seconds``.
+    """
+    smoothness = None if smoothness is None or smoothness == 0. else float(smoothness)
+    settings   = FIT_SETTINGS.get(smoothness, FIT_SETTINGS[0.1])
+    return MkArbFree(**( dict(smoothness=smoothness) | settings | { k: v for k, v in overrides.items() if v is not None } ))
 
 
 #: A day fit with fewer than this share of quotes within bid/ask is a failure: it raises and is not stored.
@@ -407,12 +428,12 @@ def timing_table(passes: list[dict]) -> str:
               help="Option set to fit; repeat for several. 'all': the full book. 'flt': the reduced set (at most 1,000 options; much faster)")
 @click.option('--smoothness', 'smoothnesses', type=float, multiple=True, default=(0.,), show_default=True,
               help="SANOS smoothness eta (e.g. 0.1, 0.25), 0 for the linear surface; repeat for several")
-@click.option('--mid-fit-weight', 'mid_fit_weight', type=float, default=MkArbFree.mid_fit_weight, show_default=True,
-              help="Weight w of the distance from the mid in the fit; 1 is a pure mid fit, a small value fits to the bid/ask")
-@click.option('--reweight-max-iter', 'reweight_max_iter', type=int, default=MkArbFree.reweight_max_iter, show_default=True,
-              help="Maximum number of surface fits per day; above 1 the fit is repeated with reweighted quotes")
-@click.option('--reweight-min-within', 'reweight_min_within', type=float, default=MkArbFree.reweight_min_within, show_default=True,
-              help="Reweighting stops once this share of quotes is within bid/ask")
+@click.option('--mid-fit-weight', 'mid_fit_weight', type=float, default=None,
+              help="Weight w of the distance from the mid in the fit; 1 is a pure mid fit, a small value fits to the bid/ask  [default: the benchmark setting of the smoothness]")
+@click.option('--reweight-max-iter', 'reweight_max_iter', type=int, default=None,
+              help="Maximum number of surface fits per day; above 1 the fit is repeated with reweighted quotes  [default: the benchmark setting of the smoothness]")
+@click.option('--reweight-min-within', 'reweight_min_within', type=float, default=None,
+              help="Reweighting stops once this share of quotes is within bid/ask  [default: the benchmark setting of the smoothness]")
 @click.option('--timeout-seconds', 'timeouts', type=float, multiple=True, default=(MkArbFree.timeout_seconds,), show_default=True,
               help="Solver time limit per fit; repeat with longer limits to retry the days which failed")
 @click.option('--exclude-halfdays', 'exclude_halfdays', is_flag=True, help="Exclude NYSE early-close days (included by default)")
@@ -427,9 +448,9 @@ def main(tickers : list[str],
         only_dates : tuple[dt.datetime, ...],
         populations : tuple[str, ...],
         smoothnesses : tuple[float, ...],
-        mid_fit_weight : float,
-        reweight_max_iter : int,
-        reweight_min_within : float,
+        mid_fit_weight : float | None,
+        reweight_max_iter : int | None,
+        reweight_min_within : float | None,
         timeouts : tuple[float, ...],
         exclude_halfdays : bool,
         newest_first : bool,
@@ -513,8 +534,8 @@ def main(tickers : list[str],
             for smoothness in smoothnesses:
                 todo, failed = sorted(dates, reverse=newest_first), {}
                 for attempt, timeout_seconds in enumerate(timeouts):
-                    mk_arb_free = MkArbFree(smoothness=smoothness, timeout_seconds=timeout_seconds, mid_fit_weight=mid_fit_weight,
-                                            reweight_max_iter=reweight_max_iter, reweight_min_within=reweight_min_within)
+                    mk_arb_free = fit_config(smoothness, timeout_seconds=timeout_seconds, mid_fit_weight=mid_fit_weight,
+                                             reweight_max_iter=reweight_max_iter, reweight_min_within=reweight_min_within)
                     # a refresh recomputes once; the retries only fit what is still missing
                     cache_mode  = "update" if refresh and attempt == 0 else "on"
                     label       = f"{ticker} '{population}' smoothness {0 if mk_arb_free.smoothness is None else mk_arb_free.smoothness:g}, time limit {timeout_seconds:g}s"

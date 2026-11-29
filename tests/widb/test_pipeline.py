@@ -915,3 +915,15 @@ def test_fit_statistics_evaluates_cached_daily_fits_on_both_option_sets(monkeypa
     with pytest.raises(LookupError, match="1 of 3 days have no cached fit"):
         fitstats.fit_statistics("SPX", DateRange(start=days[0], end=days[2], exclude_half_days=False))
     assert fitstats.fit_statistics("SPX", DateRange(start=days[0], end=days[2], exclude_half_days=False), skip_missing=True).index.tolist() == [days[0], days[2]]
+
+def test_fit_config_gives_the_benchmark_settings_per_smoothness() -> None:
+    linear, smooth, smoother = arbfree.fit_config(0.), arbfree.fit_config(.1), arbfree.fit_config(.25)
+    assert (linear.smoothness, linear.mid_fit_weight, linear.reweight_max_iter) == (None, 1., 1)
+    assert (smooth.smoothness, smooth.mid_fit_weight, smooth.reweight_max_iter, smooth.reweight_min_within) == (.1, .01, 4, .9)
+    assert (smoother.smoothness, smoother.mid_fit_weight, smoother.reweight_max_iter, smoother.reweight_min_within) == (.25, 1., 4, .75)
+    assert arbfree.fit_config(None) == linear and arbfree.fit_config(.15).mid_fit_weight == .01      # unlisted levels use the settings of 0.1
+    # overrides replace single fields; None leaves the benchmark setting
+    assert arbfree.fit_config(.1, timeout_seconds=30., mid_fit_weight=None) == replace(smooth, timeout_seconds=30.)
+    assert arbfree.fit_config(.1, mid_fit_weight=1.).mid_fit_weight == 1.
+    # the three configurations are three different stored data sets
+    assert len({named_unique_filename48_8("x", c) for c in (linear, smooth, smoother)}) == 3

@@ -85,10 +85,10 @@ For one day in Python:
 ```python
 from datetime import date
 
-from openqdata.arbfree.arbfree import MkArbFree
+from openqdata.widb.arbfree import fit_config
 from openqdata.widb.fitstats import fit_statistics_day
 
-stats = fit_statistics_day("SPX", date(2025, 8, 28), population="all", mk_arb_free=MkArbFree(smoothness=0.1))
+stats = fit_statistics_day("SPX", date(2025, 8, 28), population="all", mk_arb_free=fit_config(0.1))
 print(stats["within_all_percent"], stats["within_flt_percent"], stats["mean_excess"], stats["fit_seconds"])
 ```
 

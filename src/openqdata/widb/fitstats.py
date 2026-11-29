@@ -27,7 +27,7 @@ from cdxcore.verbose import Context
 
 from openqdata.arbfree.arbfree import ArbFreePricer, MkArbFree
 from openqdata.biz_calendar import DateRange
-from openqdata.widb.arbfree import _market_groups, arb_free_model_day
+from openqdata.widb.arbfree import _market_groups, arb_free_model_day, fit_config
 from openqdata.widb.bad import BAD
 from openqdata.widb.day import ExpiryFilter, RawDayFilter, enrich_day
 from openqdata.widb.options_filter import OptionsFilter, filter_options_day
@@ -237,7 +237,7 @@ def main(ticker: str, period: list[dt.datetime], out: Path, smoothnesses: tuple[
     for population in SETS:
         by_smoothness = {}
         for smoothness in smoothnesses:
-            config = MkArbFree(smoothness=smoothness)
+            config = fit_config(smoothness)
             stats = fit_statistics(ticker, date_range, population=population, mk_arb_free=config, skip_missing=skip_missing, workers=workers)
             stats.to_csv(out / f"{ticker.lower()}-fit-statistics-{population}-{_eta(config.smoothness)}.csv")
             by_smoothness[config.smoothness] = stats

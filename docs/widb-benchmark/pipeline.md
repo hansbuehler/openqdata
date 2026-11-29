@@ -68,6 +68,26 @@ Source: [day.py](../../src/openqdata/widb/day.py), [bad.py](../../src/openqdata/
 
 `mk_arb_free_day` returns **all rows of the retained expiries**: `mask_arb_free` marks the strikes active in the per-expiry fit, `pure_fit1_*` is the per-expiry fit and `pure_fitX_*` the surface fit. The calibration quotes `pure_bid_price` / `pure_ask_price` are never replaced by fitted values.
 
+### Default settings per smoothness
+
+The benchmark data use a different fit method at each smoothness. `openqdata.widb.arbfree.fit_config(smoothness)` returns the configuration; the batch command, the fit statistics and every reader use it, because a stored fit is identified by its configuration.
+
+| Smoothness | Method (`mid_fit_weight`) | Reweighting | `fit_config` |
+|---:|---|---|---|
+| 0 (linear) | `1`: fit to the mids | none | `fit_config(0)` |
+| 0.1 | `0.01`: fit to the bid/ask | up to 4 fits, until 90% of quotes are within bid/ask | `fit_config(0.1)` |
+| 0.25 | `1`: fit to the mids | up to 4 fits, until 75% of quotes are within bid/ask | `fit_config(0.25)` |
+
+The aim is the highest share of quotes within bid/ask at an acceptable run time. The [toolkit page](../arbfree.md#classes) defines the objective and the [reweighting](../arbfree.md#reweighting).
+
+- **Linear.** The linear surface reaches almost every quote whatever the method: the mid fit and the bid/ask fit were within 0.2 points of each other on all 27 test days (99.80% against 99.85% on average). The mid fit has fewer variables and takes about half the time, so it is used.
+- **0.1.** The bid/ask fit is ahead on almost every day: by 0.1 to 0.8 points on normal days and by 2.0 to 3.5 points on the three stressed days of the test, after reweighting. Its misses are also much smaller. It takes about 2.5 times as long as the mid fit. Reweighting only runs on the few days below 90%.
+- **0.25.** At this smoothness the surface often cannot reach a large part of the book. The reweighted mid fit then has more quotes within bid/ask than the reweighted bid/ask fit: 2.9 points more on the 18 test days that needed reweighting, at less than half the time. The threshold is 75% because many days at this smoothness lie between 75% and 90% and a fit that already reaches 75% gains little.
+
+**What reweighting costs.** It raises the share within bid/ask by giving up on quotes it cannot reach. On the reweighted 0.25 days of the test the share rose from 61% to 69%, the summed excess of the quotes outside rose by 21%, and the quotes missed by more than five half-spreads by 36%. The mean and median excess of the quotes outside rise for a second reason too: the small misses are the ones pulled inside, so the remaining misses are the large ones.
+
+The test covered March 2020 and 4 to 10 April 2025 (27 days), plus five further days in a first round. A day's fit does not depend on other days, but a day that is reweighted is fitted by a slightly different program than its neighbours, which can show as a step in a time series at the threshold.
+
 ### Solvers
 
 Both solvers are run with the time limit `timeout_seconds` (300 s by default; the batch command sets it with `--timeout-seconds`).
@@ -94,10 +114,10 @@ Source: [WIDB fit adapter](../../src/openqdata/widb/arbfree.py), [MkArbFree and 
 
 ```python
 from datetime import date
-from openqdata.arbfree.arbfree import MkArbFree
+from openqdata.widb.arbfree import fit_config
 from openqdata.widb.sanos import fit_sanos_day
 
-rows = fit_sanos_day("SPX", date(2025, 1, 3), MkArbFree(smoothness=0.1))
+rows = fit_sanos_day("SPX", date(2025, 1, 3), fit_config(0.1))
 ```
 
 The filters, in the order of the table (the output normalization does not affect the selection):
@@ -137,7 +157,7 @@ This is the complete run behind the published SPX results: six passes, one per o
 | `--date` | Fit only this date instead of a period; repeat for several. |
 | `--population` | The option set to fit: `all` (default) or `flt`; repeat for both. |
 | `--smoothness` | SANOS smoothness, 0 (default) for the linear surface; repeat for several. |
-| `--mid-fit-weight`, `--reweight-max-iter`, `--reweight-min-within` | The fit method and the [reweighting](../arbfree.md#reweighting) of `MkArbFree`. They are part of the fit's configuration, so each combination has its own cache entries. |
+| `--mid-fit-weight`, `--reweight-max-iter`, `--reweight-min-within` | Override the [default settings](#default-settings-per-smoothness) of the smoothness. They are part of the fit's configuration, so each combination has its own cache entries. |
 | `--timeout-seconds` | Solver time limit per fit. Repeat with longer limits: the days which failed are fitted again with the next limit. |
 | `--workers`, `--threads` | Worker processes and numerical threads per worker (2 by default). Keep workers × threads within the number of cores. |
 | `--report` | Write the timing table to this file: days, failures, wall time and worker time per pass. It is rewritten after every pass. |
@@ -154,11 +174,11 @@ Read the results back through the same cached functions:
 
 ```python
 from datetime import date
-from openqdata.arbfree.arbfree import ArbFreePricer, MkArbFree
-from openqdata.widb.arbfree import arb_free_model_day, mk_arb_free_day
+from openqdata.arbfree.arbfree import ArbFreePricer
+from openqdata.widb.arbfree import arb_free_model_day, fit_config, mk_arb_free_day
 from openqdata.widb.sanos import fit_sanos_day, fit_sanos_model_day
 
-config, d = MkArbFree(smoothness=0.1), date(2025, 8, 28)
+config, d = fit_config(0.1), date(2025, 8, 28)
 fitted = arb_free_model_day("SPX", d, mk_arb_free=config, override_cache_mode="cacheonly")     # all
 model = ArbFreePricer.from_dict(fitted["model"])
 stats = fitted["stats"]            # num_options, fraction_outside, mean_excess, median_excess, run times, dropped_expiry_ids
