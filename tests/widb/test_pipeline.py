@@ -856,6 +856,10 @@ def test_batch_command_retries_failed_days_with_longer_limits_and_writes_the_tim
     assert "| SPX | all | 0 | 10 | 3 | 1 |" in table and "| SPX | all | 0.1 | 30 | 1 | 0 |" in table and table.count("\n") == 6
     # without a longer limit the failure stands
     assert CliRunner().invoke(arbfree.main, args + ["--timeout-seconds", "10"]).exit_code == 1
+    # single dates instead of a period: non-business days are ignored
+    calls.clear()
+    assert CliRunner().invoke(arbfree.main, ["SPX", "--date", "2005-11-23", "--date", "2005-11-21", "--date", "2005-11-20", "--workers", "1", "--threading"]).exit_code == 0
+    assert [d for _, _, d in calls] == [days[0], days[2]]
 
 
 def test_fit_statistics_evaluates_cached_daily_fits_on_both_option_sets(monkeypatch) -> None:

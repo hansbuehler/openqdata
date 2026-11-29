@@ -402,6 +402,7 @@ def timing_table(passes: list[dict]) -> str:
 @click.command()
 @click.argument("tickers", nargs=-1, required=True)
 @click.option("--period",nargs=2, type=click.DateTime(formats=["%Y-%m-%d"]), default=_cli_defaults.period, metavar="START END", help="Period YYYY-MM-DD YYYY-MM-DD")
+@click.option("--date", "only_dates", type=click.DateTime(formats=["%Y-%m-%d"]), multiple=True, help="Fit only this date instead of a period; repeat for several")
 @click.option('--population', 'populations', type=click.Choice(["all", "flt"]), multiple=True, default=("all",), show_default=True,
               help="Option set to fit; repeat for several. 'all': the full book. 'flt': the reduced set (at most 1,000 options; much faster)")
 @click.option('--smoothness', 'smoothnesses', type=float, multiple=True, default=(0.,), show_default=True,
@@ -416,6 +417,7 @@ def timing_table(passes: list[dict]) -> str:
 @click.option('--report', type=click.Path(dir_okay=False), default=None, help="Write the timing table of this run to this Markdown file")
 def main(tickers : list[str],
         period : list[dt.datetime],
+        only_dates : tuple[dt.datetime, ...],
         populations : tuple[str, ...],
         smoothnesses : tuple[float, ...],
         timeouts : tuple[float, ...],
@@ -427,7 +429,7 @@ def main(tickers : list[str],
         report : str | None,
         ):
     """
-    Fit arbitrage-free surfaces for every business day of a period and store fitted rows, models and fit statistics.
+    Fit arbitrage-free surfaces for every business day of a period, or for given dates, and store fitted rows, models and fit statistics.
 
     Every combination of ticker, option set and smoothness is one pass over the period, in the order given.
     Completed days are read from the cache, so an interrupted run resumes where it stopped.
@@ -461,7 +463,12 @@ def main(tickers : list[str],
     pool_config        = PoolConfig(num_workers=workers, threading=threading)
     raw_day_filter     = RawDayFilter()
     expiry_filter      = ExpiryFilter()
-    dates              = sorted( set(date_range.get_business_days()) - set(BAD.DAYS_ALL) )
+    if only_dates:
+        start, end     = min(only_dates), max(only_dates)
+        date_range     = DateRange(start=to_date(start), end=to_date(end), exclude_half_days=False)
+        dates          = sorted( ( set(to_date(d) for d in only_dates) & set(date_range.get_business_days()) ) - set(BAD.DAYS_ALL) )
+    else:
+        dates          = sorted( set(date_range.get_business_days()) - set(BAD.DAYS_ALL) )
 
     verbose = Context.all
     verbose.write(lambda: f"Fitting {fmt_list(tickers)} from {fmt_date(start)} to {fmt_date(end)} {'excluding' if date_range.exclude_half_days else 'including'} half days: {len(dates)} business days.")

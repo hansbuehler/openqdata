@@ -134,6 +134,7 @@ This is the complete run behind the published SPX results: six passes, one per o
 
 | Option | Meaning |
 |---|---|
+| `--date` | Fit only this date instead of a period; repeat for several. |
 | `--population` | The option set to fit: `all` (default) or `flt`; repeat for both. |
 | `--smoothness` | SANOS smoothness, 0 (default) for the linear surface; repeat for several. |
 | `--timeout-seconds` | Solver time limit per fit. Repeat with longer limits: the days which failed are fitted again with the next limit. |
