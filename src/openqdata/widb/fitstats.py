@@ -38,7 +38,7 @@ SETS = {"all": "full book", "flt": "reduced set"}
 
 #: Columns of :func:`fit_statistics`.
 COLUMNS = ["num_options", "num_input_expiries", "num_expiries", "num_dropped_expiries",
-           "within_all_percent", "within_flt_percent", "mean_excess", "median_excess", "fit_seconds"]
+           "within_all_percent", "within_flt_percent", "mean_excess", "median_excess", "fit_seconds", "num_surface_fits"]
 
 
 def _within_percent(model: ArbFreePricer, ticker: str, d: dt.date, rows: pd.DataFrame | None) -> float:
@@ -83,6 +83,7 @@ def fit_statistics_day(ticker: str, d: dt.date, *,
         mean_excess=np.nan if empty else float(stats["mean_excess"]),
         median_excess=np.nan if empty else float(stats["median_excess"]),
         fit_seconds=np.nan if empty else float(stats["run_time_expiry"]) + float(stats["run_time_surface"]),
+        num_surface_fits=int(stats.get("num_surface_fits", 1)),         # fits stored before the field existed count as a single fit
     )
 
 
@@ -107,6 +108,7 @@ def fit_statistics(ticker: str, date_range: DateRange, *,
     * ``mean_excess``, ``median_excess``: distance outside bid/ask in half-spreads, over the fitted observations
       which are outside (zero if there are none).
     * ``fit_seconds``: solver time of the per-expiry and surface fits.
+    * ``num_surface_fits``: number of surface fits; above 1 if the fit was reweighted to raise the share within bid/ask.
 
     Days without any fitted expiry have ``num_expiries == 0`` and NaN statistics. A day without a cached
     fit raises :class:`LookupError` unless ``skip_missing`` is set, in which case it is left out.
@@ -148,6 +150,7 @@ def summarize(stats: pd.DataFrame) -> dict:
         median_of_median_excess=float(fitted.median_excess.median()),
         median_fit_seconds=float(fitted.fit_seconds.median()),
         median_options=float(fitted.num_options.median()),
+        dates_reweighted=int((fitted.num_surface_fits > 1).sum()),
     )
 
 
@@ -175,20 +178,29 @@ def summary_table(summaries: dict[tuple[str, float | None], dict]) -> str:
             lines.append(f"| {_eta(smoothness)} | " + " | ".join(cells) + " |")
         lines.append("")
     lines += ["**Each fit on the quotes it was fitted to**", "",
-              "| Fitted to | Smoothness | Dates | Without fit | Excess outside, half-spreads (mean daily) | Median daily median excess "
+              "| Fitted to | Smoothness | Dates | Without fit | Reweighted | Excess outside, half-spreads (mean daily) | Median daily median excess "
               "| Median fit time (s) | Median options |",
-              "|---|---:|---:|---:|---:|---:|---:|---:|"]
+              "|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for (population, smoothness), s in summaries.items():
-        lines.append(f"| {SETS[population]} | {_eta(smoothness)} | {s['dates']:,} | {s['dates_without_fit']:,} | {s['mean_excess']:.3f} | "
+        lines.append(f"| {SETS[population]} | {_eta(smoothness)} | {s['dates']:,} | {s['dates_without_fit']:,} | {s['dates_reweighted']:,} | {s['mean_excess']:.3f} | "
                      f"{s['median_of_median_excess']:.3f} | {s['median_fit_seconds']:.2f} | {s['median_options']:,.0f} |")
     return "\n".join(lines) + "\n"
 
 
+#: Colours of the time series: days fitted once, and days where the reweighted fits ran.
+COLOR_SINGLE_FIT, COLOR_REWEIGHTED = "#2a78d6", "#eb6834"
+
+
 def plot_time_series(stats_by_smoothness: dict[float | None, pd.DataFrame], title: str, path: Path) -> None:
-    """One column per smoothness; rows: within bid/ask on each option set, mean and median excess, fit time, options."""
+    """
+    One column per smoothness; rows: within bid/ask on each option set, mean and median excess, fit time, options.
+
+    Days whose surface fit was reweighted are marked in a second colour.
+    """
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
 
     panels = [("within_all_percent", "Within bid/ask: full book (%)"), ("within_flt_percent", "Within bid/ask: reduced set (%)"),
               ("mean_excess", "Mean excess (half-spreads)"), ("median_excess", "Median excess (half-spreads)"),
@@ -196,16 +208,26 @@ def plot_time_series(stats_by_smoothness: dict[float | None, pd.DataFrame], titl
     columns = list(stats_by_smoothness.items())
     fig, axs = plt.subplots(len(panels), len(columns), figsize=(6 * len(columns), 3 * len(panels)),
                             sharex=True, sharey="row", squeeze=False)
+    any_reweighted = False
     for c, (smoothness, stats) in enumerate(columns):
-        axs[0, c].set_title(f"Smoothness {_eta(smoothness)}")
+        dates      = pd.to_datetime(stats.index)
+        reweighted = (stats["num_surface_fits"] > 1).to_numpy()
+        any_reweighted |= bool(reweighted.any())
+        axs[0, c].set_title(f"Smoothness {_eta(smoothness)}" + (f": {int(reweighted.sum()):,} of {len(stats):,} days reweighted" if reweighted.any() else ""))
         for r, (column, label) in enumerate(panels):
-            axs[r, c].plot(pd.to_datetime(stats.index), stats[column], linewidth=.6, color=f"C{c}")
+            axs[r, c].plot(dates, stats[column], linewidth=.6, color=COLOR_SINGLE_FIT, zorder=2)
+            if reweighted.any():
+                axs[r, c].scatter(dates[reweighted], stats[column].to_numpy()[reweighted], s=5, color=COLOR_REWEIGHTED, linewidths=0, zorder=3)
             axs[r, c].grid(alpha=.3)
             if c == 0:
                 axs[r, c].set_ylabel(label)
     for r in (0, 1):
         axs[r, 0].set_ylim(0, 100)
     fig.suptitle(title, fontsize=14)
+    if any_reweighted:
+        fig.legend(handles=[Line2D([], [], color=COLOR_SINGLE_FIT, linewidth=1.5, label="daily fits"),
+                            Line2D([], [], color=COLOR_REWEIGHTED, marker="o", markersize=5, linestyle="", label="days with reweighted fits")],
+                   loc="upper right", ncols=2, frameon=False)
     fig.autofmt_xdate()
     fig.tight_layout(rect=(0., 0., 1., .98))
     fig.savefig(path, dpi=150)

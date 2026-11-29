@@ -140,14 +140,16 @@ def fit_model(ticker: str, d: dt.date, data: pd.DataFrame, mk_arb_free: MkArbFre
     * ``stats``: fit statistics on all input quotes, including strikes the fitter masked:
       ``num_options``, ``num_input_expiries``, ``num_expiries``, ``dropped_expiry_ids``,
       ``num_outside`` and ``fraction_outside`` (outside bid/ask), ``mean_excess`` and ``median_excess``
-      (conditional on being outside, in half-spreads), ``run_time_expiry`` and ``run_time_surface`` (seconds).
+      (conditional on being outside, in half-spreads), ``run_time_expiry`` and ``run_time_surface`` (seconds),
+      ``num_surface_fits`` (above 1 if the surface fit was reweighted; fits stored before this field existed lack it).
 
     The fit fails with :class:`RuntimeError` if the fitter finds no point which satisfies its constraints within
     numerical tolerance, or if fewer than ``FAIL_MIN_WITHIN`` of the quotes end up within bid/ask.
     """
     unique_expiry_ids, _, expiries, strikes, bids, asks = _market_groups(ticker, d, data)
+    info  = {}
     model = mk_arb_free(expiries=expiries, strikes=strikes, bids=bids, asks=asks,
-                        message_context=lambda: f"{ticker} {d}", verbose=verbose)
+                        message_context=lambda: f"{ticker} {d}", info=info, verbose=verbose)
     kept = [] if model.input_index is None else [int(i) for i in model.input_index]
     stats = dict(
         num_options        = int(sum(len(k) for k in strikes)),
@@ -156,6 +158,7 @@ def fit_model(ticker: str, d: dt.date, data: pd.DataFrame, mk_arb_free: MkArbFre
         dropped_expiry_ids = np.asarray([unique_expiry_ids[i] for i in range(len(expiries)) if i not in kept], dtype=np.int64),
         run_time_expiry    = float(model.run_time_expiry or 0.),
         run_time_surface   = float(model.run_time_surface or 0.),
+        num_surface_fits   = int(info.get("num_surface_fits", 0)),
     )
     if len(model.expiries) == 0:
         return dict(empty=True, stats=stats | dict(num_outside=0, fraction_outside=0., mean_excess=0., median_excess=0.))

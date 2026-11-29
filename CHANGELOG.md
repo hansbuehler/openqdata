@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Fit objective corrected: the slack of a quote now measures the distance outside bid/ask. It measured the distance from the mid, which also made the per-expiry bid/ask fit infeasible. The mid term is the sum over quotes of the distance from the mid; it was the largest distance per expiry. All fits change; fitter data version 0.58. Every reported statistic counts a price as outside when it is outside the actual bid/ask, with no tolerance.
+- Each stored day fit records how many surface fits it took (`num_surface_fits`); the fit-statistics table counts the reweighted days and the time-series figures mark them in a second colour.
 - `MkArbFree` has reweighting parameters, `reweight_max_iter` and `reweight_min_within`: the surface fit can be repeated with reweighted quotes to raise the share within bid/ask. Off by default.
 - `openqdata.widb.arbfree.fit_config(smoothness)` gives the fit configuration of the benchmark data: mid fit for linear, bid/ask fit with reweighting for 0.1, mid fit with reweighting for 0.25. The batch command and the fit statistics use it.
 - Batch command `openqdata.widb.arbfree`: several option sets, smoothness levels and time limits per call, retries of failed days with longer limits, thread limit per worker, and a timing report.

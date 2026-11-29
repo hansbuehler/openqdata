@@ -530,6 +530,7 @@ class MkArbFree:
                 asks           : list[np.ndarray], *,
                 vols           : np.ndarray|float|None = None, # ATM volatilities per expiry, used for smoothing; a float applies to all expiries, None estimates them from the quotes
                 message_context: str|callable[[], str] | None = None,
+                info           : dict|None = None,
                 verbose        : Context = Context.all ) -> ArbFreePricer:
         """
         Make market data arbitrage-free using ideas from the paper https://papers.ssrn.com/sol3/papers.cfm?abstract_id=2642630.
@@ -560,6 +561,9 @@ class MkArbFree:
         vols : :class:``numpy.ndarray`` | float | None, default ``None``
             Volatilities per expiry used when ``smoothness`` is not None.
             If left to ``None``, the function will compute an approximate mid-atm volatility from the provided bid and ask prices per expiry.
+        info : dict | None, default ``None``
+            If a dictionary is given, the fitter reports in it how the fit went: ``num_surface_fits`` is the number of surface fits made,
+            which is above 1 if the fit was reweighted and 0 if there is no surface fit.
         message_context : str | callable[[], str] | None, default None
             Optional context to prepend to error and warning messages.
             This can be a string or a callable which returns a string, e.g. a lambda which returns a string with dynamic information such as the current expiry being processed. If None, no context is prepended.
@@ -879,6 +883,7 @@ class MkArbFree:
         # This raises the number of quotes within bid/ask, at the expense of the quotes it gives up on. The fit with the
         # highest share within bid/ask is kept.
         surface = fit_surface( None )
+        num_surface_fits = 1
         if self.reweight_max_iter > 1:
             excess_k = excess( surface.fits )
             within   = lambda exc : float( np.mean( np.concatenate(exc) <= 0. ) )
@@ -889,6 +894,7 @@ class MkArbFree:
                 weights   = [ 1. / ( exc_t[mask_t] + self._reweight_eps ) for exc_t, mask_t in zip( excess_k, r.masks ) ]
                 scale     = float( np.mean( np.concatenate(weights) ) )
                 surface_k = fit_surface( [ w / scale for w in weights ] )
+                num_surface_fits += 1
                 excess_k  = excess( surface_k.fits )
                 previous, within_k = within_k, within( excess_k )
                 verbose.write(lambda : f"{surface_message()}: reweighted fit {k+1} has {within_k*100.:.2f}% of quotes within bid/ask, after {previous*100.:.2f}%." )
@@ -897,6 +903,8 @@ class MkArbFree:
                 if within_k - previous < self._reweight_min_gain:
                     break
 
+        if info is not None:
+            info["num_surface_fits"] = num_surface_fits
         r.fitsX      = surface.fits
         r.mdensities = surface.xdensities
         r.run_time_surface = tme.seconds
