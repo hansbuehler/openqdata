@@ -498,10 +498,10 @@ class MkArbFree:
         """ Very compact but still readable summary """
         surface_expiry_linear = self.surface_expiry_linear and self.no_arb_mode=="surface" and not self.smoothness is None
         return f"{self.no_arb_mode},{f'std={self.smoothness:.2g},' if self.smoothness is not None else ''}{'elin' if surface_expiry_linear else ''}mhs={self.min_half_spread:.3g},"+\
-               f"mw={self.mid_fit_weight:.2f},mav={self.min_atm_vol:.2g},"+\
+               f"mw={self.mid_fit_weight:.3g},mav={self.min_atm_vol:.2g},"+\
                ( f"midl={self.min_dlv:.3g}," if not self.min_dlv is None else "" ) + ( f"mxdv={self.max_dlv:.3g}," if not self.max_dlv is None else "" ) +\
                f"mik={self.min_strikes_per_expiry},mdn={self.min_density:.3g},dC={self.min_dC_eps:.3g},dps={self._eps_dens_1:.1g}" +\
-               ( f",rw={self.reweight_max_iter}@{self.reweight_min_within:.3g}" if self.reweight_max_iter > 1 else "" )
+               f",rw={self.reweight_max_iter}" + ( f"@{self.reweight_min_within:.3g}" if self.reweight_max_iter > 1 else "" )
 
     def __unique_hash__( self, unique_hash, debug_trace ) -> str:
         """ Overwrite hash function to ignore non-functional parameters """
@@ -509,9 +509,8 @@ class MkArbFree:
         r.pop("timeout_seconds", None)
         if self.no_arb_mode!="surface" or self.smoothness is None:
             r.pop("surface_expiry_linear", None)
-        if self.reweight_max_iter <= 1 or self.no_arb_mode!="surface":
-            # no reweighting: the fit, and therefore its identity, is that of a single fit
-            r.pop("reweight_max_iter", None)
+        if self.reweight_max_iter <= 1:
+            # a single fit does not use the threshold: it must not give two identities to the same fit
             r.pop("reweight_min_within", None)
         return unique_hash(r, debug_trace=debug_trace)
 

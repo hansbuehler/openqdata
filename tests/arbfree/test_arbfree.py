@@ -304,13 +304,17 @@ def test_surface_fit_runs_other_solver_after_poor_early_stop(monkeypatch, thresh
     _assert_surface_result_invariants(result, expiries, strikes, bids, asks, fitsx_within_quotes=True, calendar_tolerance=1e-8)
 
 
-def test_reweighting_is_part_of_the_configuration_only_when_it_is_on() -> None:
+def test_method_and_reweighting_are_part_of_the_cache_identity() -> None:
     key = lambda config: named_unique_filename48_8("x", config)
-    assert key(MkArbFree(smoothness=.1, reweight_min_within=.5)) == key(MkArbFree(smoothness=.1))      # one fit: the threshold is not used
-    assert key(MkArbFree(smoothness=.1, reweight_max_iter=4)) != key(MkArbFree(smoothness=.1))
+    base = MkArbFree(smoothness=.1)
+    assert key(MkArbFree(smoothness=.1, mid_fit_weight=1.)) != key(base) != key(MkArbFree(smoothness=.1, mid_fit_weight=.01))
+    assert key(MkArbFree(smoothness=.1, reweight_max_iter=4)) != key(base)
     assert key(MkArbFree(smoothness=.1, reweight_max_iter=4, reweight_min_within=.75)) != key(MkArbFree(smoothness=.1, reweight_max_iter=4))
+    assert key(MkArbFree(smoothness=.1, reweight_min_within=.5)) == key(base)                # one fit: the threshold is not used
+    # the readable part of the identity names the method and the reweighting
+    assert ",mw=0.1," in str(base) and str(base).endswith(",rw=1")
+    assert ",mw=0.01," in str(MkArbFree(smoothness=.1, mid_fit_weight=.01)) and ",mw=1," in str(MkArbFree(smoothness=.1, mid_fit_weight=1.))
     assert str(MkArbFree(smoothness=.1, reweight_max_iter=4, reweight_min_within=.75)).endswith(",rw=4@0.75")
-    assert "rw=" not in str(MkArbFree(smoothness=.1))
 
 
 @pytest.mark.parametrize("mid_fit_weight", [.01, 1.])
