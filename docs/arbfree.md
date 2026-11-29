@@ -37,7 +37,7 @@ Before fitting it adds one strike below and one above the quotes, where the call
 
 In the surface fit, if the first solver stops early with fewer than 90% of quotes inside bid/ask, `MkArbFree` runs Clarabel as well. It keeps the Clarabel result if that is optimal or has more quotes inside bid/ask, and the first result otherwise.
 
-**Objective.** The surface fit minimizes, summed over expiries, `(1 − w) · Σᵢ eᵢ + w · z` with `w = mid_fit_weight`. `eᵢ` is the distance of quote `i` outside bid/ask and `z` the largest distance from the mid among the expiry's quotes, both divided by the half-spread floored at `min_half_spread`. `eᵢ` is counted from a point `1e-5` of the half-spread inside bid/ask.
+**Objective.** The surface fit minimizes, summed over expiries, `(1 − w) · Σᵢ eᵢ + w · z` with `w = mid_fit_weight`. `eᵢ` is the distance of quote `i` outside bid/ask and `z` the largest distance from the mid among the expiry's quotes, both divided by the half-spread floored at `min_half_spread`. `eᵢ` is counted from a point 1% of the half-spread inside bid/ask, so a fit that can be inside is strictly inside. The hard per-expiry fit, which decides which strikes are masked, uses the bid/ask with a margin of `1e-5` of the half-spread for numerical precision.
 
 | Parameter | Default | Meaning |
 |---|---|---|

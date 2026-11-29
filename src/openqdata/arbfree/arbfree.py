@@ -417,7 +417,7 @@ class ArbFreePricer(PrettyObject):
                 mdensities_t = self.mdensities[t]
                 assert mstrikes_t.shape == mdensities_t.shape, f"Internal error: 'mstrikes[{t}]' and 'mdensities[{t}]' must have the same shape, but found {mstrikes_t.shape} and {mdensities_t.shape}"
 
-@version("0.56", dependencies=[ArbFreePricer])
+@version("0.57", dependencies=[ArbFreePricer])
 @dataclass(frozen=True)
 class MkArbFree:
     """
@@ -458,7 +458,8 @@ class MkArbFree:
     _eps_price            : float = 1E-6
     _eps_density          : float = 1E-7
     _eps_dens_1           : float = 1E-4 #: (expert use only) What passes as ``sum(p)==1`` and ``p@K==1`` for the fitted density.
-    _eps_no_arb           : float = 1E-5 #: The slack of a quote starts this fraction of the half spread inside bid/ask.
+    _eps_no_arb           : float = 0.01 #: The slack of a quote starts this fraction of the half spread inside bid/ask.
+    _eps_hard_fit         : float = 1E-5 #: The hard per-expiry fit stays this fraction of the half spread inside bid/ask.
 
     def __post_init__(self):
         if self.smoothness is not None and self.smoothness == 0.:
@@ -961,9 +962,9 @@ class MkArbFree:
                 whalf_spread = np.maximum( half_spread, self.min_half_spread ) / average_hspread
 
                 if hard_fit:
-                    # The hard fit asks for a price within the actual bid/ask. No margin is needed: its result is
-                    # accepted within '_eps_price', which covers the solver's tolerance.
-                    constraints += [ fit_mid <= ask_t, fit_mid >= bid_t ]
+                    # the hard fit asks for a price within bid/ask, with a small margin for numerical precision
+                    constraints += [ fit_mid <= ask_t - half_spread * self._eps_hard_fit,
+                                     fit_mid >= bid_t + half_spread * self._eps_hard_fit ]
 
                 # A slack per quote: zero while the fit is inside the (slightly tightened) bid/ask, otherwise the
                 # distance outside in weighted half spreads.

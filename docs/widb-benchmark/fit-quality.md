@@ -25,7 +25,7 @@ Daily values are averaged with each day counting once, whatever its size.
 
 ## Results for SPX
 
-> These tables and figures were produced with fitter data version 0.52, before the correction of the fit objective (version 0.56). They are being regenerated.
+> These tables and figures were produced with fitter data version 0.52, before the correction of the fit objective (version 0.57). They are being regenerated.
 
 ### Measured on the full book
 
