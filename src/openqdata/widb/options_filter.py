@@ -201,7 +201,7 @@ def normalize_day(ticker : str, d : dt.date, df : pd.DataFrame) -> pd.DataFrame:
     if np.min(spot_prev) <= 0.:
         raise ValueError(f"{ticker} {d}: Expected positive spot_prev, got {np.min(spot_prev):.4g} for ticker {ticker}.")
 
-    df.drop("spot", axis=1, inplace=True)  
+    df = df.drop(columns="spot")
     df['spot_ret']  = spot / spot_prev - 1.
     df['spot_ref']  = spot
     df['spot_prev'] /= spot

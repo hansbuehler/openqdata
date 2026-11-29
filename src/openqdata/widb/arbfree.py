@@ -416,6 +416,7 @@ def timing_table(passes: list[dict]) -> str:
 @click.option('--timeout-seconds', 'timeouts', type=float, multiple=True, default=(MkArbFree.timeout_seconds,), show_default=True,
               help="Solver time limit per fit; repeat with longer limits to retry the days which failed")
 @click.option('--exclude-halfdays', 'exclude_halfdays', is_flag=True, help="Exclude NYSE early-close days (included by default)")
+@click.option('--newest-first', 'newest_first', is_flag=True, help="Fit the most recent days first")
 @click.option('--workers', default=_cli_defaults.workers, help='Number of workers', type=int)
 @click.option('--threads', default=2, show_default=True, type=int, help="Numerical threads per worker; workers x threads should not exceed the number of cores")
 @click.option('--threading', is_flag=True, help="Use only threading, no multiprocessing")
@@ -431,6 +432,7 @@ def main(tickers : list[str],
         reweight_min_within : float,
         timeouts : tuple[float, ...],
         exclude_halfdays : bool,
+        newest_first : bool,
         workers : int,
         threads : int,
         threading : bool,
@@ -509,7 +511,7 @@ def main(tickers : list[str],
     for ticker in tickers:
         for population in populations:
             for smoothness in smoothnesses:
-                todo, failed = dates, {}
+                todo, failed = sorted(dates, reverse=newest_first), {}
                 for attempt, timeout_seconds in enumerate(timeouts):
                     mk_arb_free = MkArbFree(smoothness=smoothness, timeout_seconds=timeout_seconds, mid_fit_weight=mid_fit_weight,
                                             reweight_max_iter=reweight_max_iter, reweight_min_within=reweight_min_within)
@@ -536,7 +538,7 @@ def main(tickers : list[str],
                         Path(report).write_text(timing_table(passes))      # kept up to date: a long run can be read while it runs
                     if not failed:
                         break
-                    todo = sorted(failed)
+                    todo = sorted(failed, reverse=newest_first)
                 failures += [ (ticker, population, smoothness, d, error) for d, error in failed.items() ]
 
     verbose.write(timing_table(passes))

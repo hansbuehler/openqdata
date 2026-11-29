@@ -124,6 +124,7 @@ def test_yahoo_index_becomes_naive_trading_dates(local_prices, monkeypatch):
 ])
 def test_invalid_yahoo_bar_raises_data_error(local_prices, monkeypatch, field, value, message):
     client, _, downloaded = local_prices
+    downloaded = downloaded.astype({(field, "TEST"): float})     # the fixture has integer prices
     downloaded.loc[downloaded.index[0], (field, "TEST")] = value
     monkeypatch.setattr(yahoo.yf, "download", lambda *a, **kw: downloaded)
     with pytest.raises(yahoo.DataError, match=message):

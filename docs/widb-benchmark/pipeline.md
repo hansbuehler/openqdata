@@ -142,6 +142,7 @@ This is the complete run behind the published SPX results: six passes, one per o
 | `--workers`, `--threads` | Worker processes and numerical threads per worker (2 by default). Keep workers × threads within the number of cores. |
 | `--report` | Write the timing table to this file: days, failures, wall time and worker time per pass. It is rewritten after every pass. |
 | `--exclude-halfdays` | Leave out NYSE early-close days, which are included by default. |
+| `--newest-first` | Fit the most recent days first. |
 | `--refresh` | Recompute and overwrite existing fits. |
 | `--threading` | Use threads instead of worker processes. |
 

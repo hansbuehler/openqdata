@@ -860,6 +860,10 @@ def test_batch_command_retries_failed_days_with_longer_limits_and_writes_the_tim
     calls.clear()
     assert CliRunner().invoke(arbfree.main, ["SPX", "--date", "2005-11-23", "--date", "2005-11-21", "--date", "2005-11-20", "--workers", "1", "--threading"]).exit_code == 0
     assert [d for _, _, d in calls] == [days[0], days[2]]
+    # most recent days first
+    calls.clear()
+    assert CliRunner().invoke(arbfree.main, ["SPX", "--period", "2005-11-21", "2005-11-23", "--newest-first", "--workers", "1", "--threading", "--timeout-seconds", "30"]).exit_code == 0
+    assert [d for _, _, d in calls] == days[::-1]
 
 
 def test_fit_statistics_evaluates_cached_daily_fits_on_both_option_sets(monkeypatch) -> None:

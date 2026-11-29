@@ -457,7 +457,7 @@ def collect_raw_day( ticker : str,
         opts_pd['is_am']   = opts_pd["am_settlement"].fillna(0.0).astype(float) == 1.0
         opts_pd['strike']  = opts_pd["strike_price"].astype(float)
 
-        opts_pd.drop(columns=["volume", "open_interest", "cp_flag", "exercise_style", "am_settlement", "strike_price"], inplace=True)
+        opts_pd = opts_pd.drop(columns=["volume", "open_interest", "cp_flag", "exercise_style", "am_settlement", "strike_price"])
 
         # find opt calls for the same exdate, am_settlement, strike 
         opt_calls = opts_pd[opts_pd["is_call"]].copy()
@@ -979,7 +979,7 @@ def enrich_day( ticker : str, d : dt.date, raw_data : pd.DataFrame|None = None, 
     # drop anything?
     drop = set(data.columns) - set(SCHEMA_ENRICHED_DAY)
     if len(drop) > 0:
-        data.drop(columns=drop, inplace=True)
+        data = data.drop(columns=drop)
 
     arrays.df = df_ref.astype(np.float32)   # discount factors, implied from parity where adjusted
 
