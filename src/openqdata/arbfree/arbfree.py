@@ -15,9 +15,9 @@ Arbitrage-free fits of option markets
 :meth:`MkArbFree.__call__` returns an :class:`ArbFreePricer`, which holds the fit and prices arbitrary strikes
 and expiries.
 
-The surface fit minimizes, summed over expiries, ``(1-w) * sum_i e_i + w * z`` with ``w = mid_fit_weight``.
-``e_i`` is the distance of quote ``i`` outside bid/ask and ``z`` the largest distance from the mid among the
-expiry's quotes, both divided by the half spread floored at ``min_half_spread``.
+The surface fit minimizes ``(1-w) * sum_i e_i + w * sum_i |fit_i - mid_i| / h_i`` over all quotes ``i``, with
+``w = mid_fit_weight``. ``e_i`` is the distance of quote ``i`` outside bid/ask divided by ``h_i``, the half spread
+floored at ``min_half_spread``.
 
 Two internal margins, both fractions of the half spread, tighten the bid/ask: ``_eps_no_arb`` (0.01) is where the
 slack ``e_i`` starts counting, so that a fit which can be inside bid/ask is strictly inside; ``_eps_hard_fit`` (1e-5)
@@ -421,7 +421,7 @@ class ArbFreePricer(PrettyObject):
                 mdensities_t = self.mdensities[t]
                 assert mstrikes_t.shape == mdensities_t.shape, f"Internal error: 'mstrikes[{t}]' and 'mdensities[{t}]' must have the same shape, but found {mstrikes_t.shape} and {mdensities_t.shape}"
 
-@version("0.57", dependencies=[ArbFreePricer])
+@version("0.58", dependencies=[ArbFreePricer])
 @dataclass(frozen=True)
 class MkArbFree:
     """
@@ -443,7 +443,7 @@ class MkArbFree:
 
     # control over process parameters
     min_half_spread         : float = 1E-4 #: Floor on the half bid/ask spread which scales the fit errors and the objective.
-    mid_fit_weight          : float = 0.1  #: Weight w of the largest distance from the mid per expiry; 1-w weights the sum of the distances outside bid/ask. See the module documentation.
+    mid_fit_weight          : float = 0.1  #: Weight w of the summed distance from the mid; 1-w weights the summed distance outside bid/ask. See the module documentation.
     min_atm_vol             : float = 0.05 #: Minimum ATM vol.
     min_dlv                 : float|None = None #: Optional lower bound on the discrete local volatility (DLV) of the surface.
     max_dlv                 : float|None = None  #: Optional upper bound on the discrete local volatility (DLV) of the surface.
@@ -988,8 +988,9 @@ class MkArbFree:
                     del e_box
 
                 if eff_mid_fit_weight > 0.:
-                    z_init = np.clip( np.max( np.abs( guess_fit - mid_t ) / whalf_spread ), 0., None) if guess_fit is not None else None
-                    z_mid  = cp.Variable(bounds=[0.,1E6])#nonneg=True)
+                    # one variable per quote: the distance from the mid in weighted half spreads
+                    z_init = np.abs( guess_fit - mid_t ) / whalf_spread if guess_fit is not None else None
+                    z_mid  = cp.Variable(len(bid_t), bounds=[0.,1E6])
                     assert z_init is None or z_mid.shape == z_init.shape, f"Internal error: shape of z_mid {z_mid.shape} must be the same as shape of z_init {z_init.shape}."
                     variables += [ (z_mid, None) ]
 
@@ -998,7 +999,7 @@ class MkArbFree:
                         mid_t - fit_mid <= cp.multiply(whalf_spread, z_mid),
                     ]
 
-                    objective += eff_mid_fit_weight * z_mid
+                    objective += eff_mid_fit_weight * cp.sum(z_mid)
                     del z_mid
 
                 xdensities.append(q_t)

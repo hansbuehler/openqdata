@@ -37,13 +37,13 @@ Before fitting it adds one strike below and one above the quotes, where the call
 
 In the surface fit, if the first solver stops early with fewer than 90% of quotes inside bid/ask, `MkArbFree` runs Clarabel as well. It keeps the Clarabel result if that is optimal or has more quotes inside bid/ask, and the first result otherwise.
 
-**Objective.** The surface fit minimizes, summed over expiries, `(1 − w) · Σᵢ eᵢ + w · z` with `w = mid_fit_weight`. `eᵢ` is the distance of quote `i` outside bid/ask and `z` the largest distance from the mid among the expiry's quotes, both divided by the half-spread floored at `min_half_spread`.
+**Objective.** The surface fit minimizes `(1 − w) · Σᵢ eᵢ + w · Σᵢ |fitᵢ − midᵢ| / hᵢ` over all quotes, with `w = mid_fit_weight`. `eᵢ` is the distance of quote `i` outside bid/ask divided by `hᵢ`, the half-spread floored at `min_half_spread`. The first term keeps the fit inside bid/ask; the second pulls it towards the mid.
 
 | Parameter | Default | Meaning |
 |---|---|---|
 | `smoothness` | `None` | SANOS smoothness η: the smoothing kernel has volatility `√η` times the at-the-money volatility. `None` for linear (`0` is converted to `None`); for example `0.1` or `0.25`. |
 | `surface_expiry_linear` | `True` | Keep the per-expiry step linear when fitting a smooth surface. |
-| `mid_fit_weight` | `0.1` | Weight `w` of the objective: 1 minimizes only the largest distance from the mid; 0 only penalizes distance outside bid/ask. |
+| `mid_fit_weight` | `0.1` | Weight `w` of the objective: 1 fits the mids only; 0 only penalizes distance outside bid/ask. |
 | `min_half_spread` | `1e-4` | Spread floor for weighting and error statistics, in normalized units. |
 | `min_dlv`, `max_dlv` | `None` | Optional bounds on discrete local volatility. |
 | `timeout_seconds` | `300` | Solver time limit per fit, in seconds. It is excluded from the cache key. |
