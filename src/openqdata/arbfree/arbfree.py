@@ -420,7 +420,7 @@ class ArbFreePricer(PrettyObject):
                 mdensities_t = self.mdensities[t]
                 assert mstrikes_t.shape == mdensities_t.shape, f"Internal error: 'mstrikes[{t}]' and 'mdensities[{t}]' must have the same shape, but found {mstrikes_t.shape} and {mdensities_t.shape}"
 
-@version("0.55", dependencies=[ArbFreePricer])
+@version("0.56", dependencies=[ArbFreePricer])
 @dataclass(frozen=True)
 class MkArbFree:
     """
@@ -460,7 +460,7 @@ class MkArbFree:
     _eps_price            : float = 1E-6
     _eps_density          : float = 1E-7
     _eps_dens_1           : float = 1E-4 #: (expert use only) What passes as ``sum(p)==1`` and ``p@K==1`` for the fitted density.
-    _eps_no_arb           : float = 0.01 #: The slack of a quote starts this fraction of the half spread inside bid/ask.
+    _eps_no_arb           : float = 1E-5 #: The slack of a quote starts this fraction of the half spread inside bid/ask.
 
     def __post_init__(self):
         if self.smoothness is not None and self.smoothness == 0.:

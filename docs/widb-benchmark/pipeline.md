@@ -64,7 +64,7 @@ Source: [day.py](../../src/openqdata/widb/day.py), [bad.py](../../src/openqdata/
 `MkArbFree` first fits each expiry on its own with a linear model, then fits one arbitrage-free surface across expiries:
 
 - **Per expiry.** The fitter extends the strike range, masks strikes that cannot be fitted within bid/ask, and drops expiries with fewer than 5 usable strikes or unusable boundary slopes.
-- **Surface.** `smoothness=None` (or `0`) gives the linear surface; `0.1` and `0.25` give SANOS surfaces. The objective is `0.9 ×` the sum over quotes of the distance outside bid/ask, plus `0.1 ×` the largest distance from the mid per expiry (`mid_fit_weight=0.1`), both in half-spreads. The bid/ask is tightened by 1% of the half-spread, so a fit that can be inside is strictly inside.
+- **Surface.** `smoothness=None` (or `0`) gives the linear surface; `0.1` and `0.25` give SANOS surfaces. The objective is `0.9 ×` the sum over quotes of the distance outside bid/ask, plus `0.1 ×` the largest distance from the mid per expiry (`mid_fit_weight=0.1`), both in half-spreads. The distance is counted from a point `1e-5` of the half-spread inside bid/ask, so a fit that can be inside is strictly inside.
 
 `mk_arb_free_day` returns **all rows of the retained expiries**: `mask_arb_free` marks the strikes active in the per-expiry fit, `pure_fit1_*` is the per-expiry fit and `pure_fitX_*` the surface fit. The calibration quotes `pure_bid_price` / `pure_ask_price` are never replaced by fitted values.
 
