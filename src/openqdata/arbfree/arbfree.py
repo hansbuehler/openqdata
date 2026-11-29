@@ -19,6 +19,13 @@ The surface fit minimizes ``(1-w) * sum_i e_i + w * sum_i |fit_i - mid_i| / h_i`
 ``w = mid_fit_weight``. ``e_i`` is the distance of quote ``i`` outside bid/ask divided by ``h_i``, the half spread
 floored at ``min_half_spread``.
 
+**Method.** ``mid_fit_weight`` selects the program: ``w = 1`` is a pure fit to the mids, which has fewer variables and is
+the fastest; a small ``w`` fits to the bid/ask. **Reweighting.** With ``reweight_max_iter > 1`` the surface fit is repeated
+with each quote weighted by ``1/(excess + 0.1)``, the excess taken from the previous fit in half spreads, until
+``reweight_min_within`` of the quotes are within bid/ask, the gain of a fit falls below 0.25 points, or the maximum number of
+fits is reached. The weights multiply the distance outside bid/ask or, for ``w = 1``, the distance from the mid. The fit with
+the highest share within bid/ask is kept. Reweighting raises that share and worsens the fit of the quotes which stay outside.
+
 Two internal margins, both fractions of the half spread, tighten the bid/ask: ``_eps_no_arb`` (0.01) is where the
 slack ``e_i`` starts counting, so that a fit which can be inside bid/ask is strictly inside; ``_eps_hard_fit`` (1e-5)
 is the margin of the hard per-expiry fit, which decides which strikes are masked, and only guards numerical precision.
@@ -448,6 +455,10 @@ class MkArbFree:
     min_dlv                 : float|None = None #: Optional lower bound on the discrete local volatility (DLV) of the surface.
     max_dlv                 : float|None = None  #: Optional upper bound on the discrete local volatility (DLV) of the surface.
 
+    # reweighting of the surface fit
+    reweight_max_iter       : int = 1      #: Maximum number of surface fits. 1 fits once; with more, the fit is repeated with reweighted quotes to raise the share of quotes within bid/ask.
+    reweight_min_within     : float = 0.9  #: Reweighting stops once this share of the quotes is within bid/ask. Not used if ``reweight_max_iter`` is 1.
+
     # timeout
     timeout_seconds         : float|None = 60.*5. #: Time limit for the optimization solver, in seconds. This is passed to the CVXPY solver options as "time_limit".
 
@@ -464,6 +475,8 @@ class MkArbFree:
     _eps_dens_1           : float = 1E-4 #: (expert use only) What passes as ``sum(p)==1`` and ``p@K==1`` for the fitted density.
     _eps_no_arb           : float = 0.01 #: The slack of a quote starts this fraction of the half spread inside bid/ask.
     _eps_hard_fit         : float = 1E-5 #: The hard per-expiry fit stays this fraction of the half spread inside bid/ask.
+    _reweight_eps         : float = 0.1  #: A reweighted quote has weight 1/(excess + this), with the excess of the previous fit in half spreads.
+    _reweight_min_gain    : float = 0.0025 #: Reweighting stops when a fit raises the share within bid/ask by less than this.
 
     def __post_init__(self):
         if self.smoothness is not None and self.smoothness == 0.:
@@ -478,6 +491,8 @@ class MkArbFree:
         verify_inp( self.smoothness is None or self.smoothness >= 0., lambda : f"'smoothness' must be positive or None, but found {self.smoothness:.4g}")
         verify_inp( self.mid_fit_weight >= 0. and self.mid_fit_weight <= 1., lambda : f"'mid_fit_weight' must be between 0 and 1, but found {self.mid_fit_weight:.4g}" )
         verify_inp( self.min_atm_vol >= 0., lambda : f"'min_atm_vol' must be non-negative, but found {self.min_atm_vol:.4g}" )
+        verify_inp( self.reweight_max_iter >= 1, lambda : f"'reweight_max_iter' must be at least 1, but found {self.reweight_max_iter}" )
+        verify_inp( self.reweight_min_within > 0. and self.reweight_min_within <= 1., lambda : f"'reweight_min_within' must be in (0,1], but found {self.reweight_min_within:.4g}" )
 
     def __str__(self) -> str:
         """ Very compact but still readable summary """
@@ -485,7 +500,8 @@ class MkArbFree:
         return f"{self.no_arb_mode},{f'std={self.smoothness:.2g},' if self.smoothness is not None else ''}{'elin' if surface_expiry_linear else ''}mhs={self.min_half_spread:.3g},"+\
                f"mw={self.mid_fit_weight:.2f},mav={self.min_atm_vol:.2g},"+\
                ( f"midl={self.min_dlv:.3g}," if not self.min_dlv is None else "" ) + ( f"mxdv={self.max_dlv:.3g}," if not self.max_dlv is None else "" ) +\
-               f"mik={self.min_strikes_per_expiry},mdn={self.min_density:.3g},dC={self.min_dC_eps:.3g},dps={self._eps_dens_1:.1g}"
+               f"mik={self.min_strikes_per_expiry},mdn={self.min_density:.3g},dC={self.min_dC_eps:.3g},dps={self._eps_dens_1:.1g}" +\
+               ( f",rw={self.reweight_max_iter}@{self.reweight_min_within:.3g}" if self.reweight_max_iter > 1 else "" )
 
     def __unique_hash__( self, unique_hash, debug_trace ) -> str:
         """ Overwrite hash function to ignore non-functional parameters """
@@ -493,6 +509,10 @@ class MkArbFree:
         r.pop("timeout_seconds", None)
         if self.no_arb_mode!="surface" or self.smoothness is None:
             r.pop("surface_expiry_linear", None)
+        if self.reweight_max_iter <= 1 or self.no_arb_mode!="surface":
+            # no reweighting: the fit, and therefore its identity, is that of a single fit
+            r.pop("reweight_max_iter", None)
+            r.pop("reweight_min_within", None)
         return unique_hash(r, debug_trace=debug_trace)
 
     def to_linear(self) -> MkArbFree:
@@ -834,7 +854,8 @@ class MkArbFree:
             else:
                 return msg + " surface fit"
 
-        surface = self.surface_densities(
+        def fit_surface( quote_weights ):
+            return self.surface_densities(
                 expiries = r.expiries,
                 variances = r.variances,
                 strikes = r.strikes,
@@ -843,10 +864,39 @@ class MkArbFree:
                 masks = r.masks,
                 xstrikes = r.mstrikes,
                 xguessed_p = mguess_p, 
+                quote_weights = quote_weights,
                 hard_fit = False,
                 message_context = surface_message,
                 verbose = verbose
                 )
+
+        def excess( fits ):
+            """ Distance outside bid/ask in floored half spreads, per expiry, for every quote of the retained expiries """
+            return [ ( np.maximum( 0., fit_t - ask_t ) + np.maximum( 0., bid_t - fit_t ) ) / np.maximum( (ask_t - bid_t)/2., self.min_half_spread )
+                     for fit_t, bid_t, ask_t in zip( fits, r.bids, r.asks ) ]
+
+        # The first fit weights all quotes equally. Each further fit weights quote i by 1/(excess_i + eps) with the excess
+        # of the previous fit: quotes which are inside or nearly inside become expensive to miss and quotes far outside cheap.
+        # This raises the number of quotes within bid/ask, at the expense of the quotes it gives up on. The fit with the
+        # highest share within bid/ask is kept.
+        surface = fit_surface( None )
+        if self.reweight_max_iter > 1:
+            excess_k = excess( surface.fits )
+            within   = lambda exc : float( np.mean( np.concatenate(exc) <= 0. ) )
+            best     = within_k = within( excess_k )
+            for k in range( 1, self.reweight_max_iter ):
+                if within_k >= self.reweight_min_within:
+                    break
+                weights   = [ 1. / ( exc_t[mask_t] + self._reweight_eps ) for exc_t, mask_t in zip( excess_k, r.masks ) ]
+                scale     = float( np.mean( np.concatenate(weights) ) )
+                surface_k = fit_surface( [ w / scale for w in weights ] )
+                excess_k  = excess( surface_k.fits )
+                previous, within_k = within_k, within( excess_k )
+                verbose.write(lambda : f"{surface_message()}: reweighted fit {k+1} has {within_k*100.:.2f}% of quotes within bid/ask, after {previous*100.:.2f}%." )
+                if within_k > best:
+                    best, surface = within_k, surface_k
+                if within_k - previous < self._reweight_min_gain:
+                    break
 
         r.fitsX      = surface.fits
         r.mdensities = surface.xdensities
@@ -865,6 +915,7 @@ class MkArbFree:
                            masks : list[np.ndarray]|None,
                            xstrikes : list[np.ndarray],
                            xguessed_p : list[np.ndarray]|None = None, 
+                           quote_weights : list[np.ndarray]|None = None,
                            force_linear : bool = False,
                            hard_fit : bool = False,
                            message_context : callable|str|None = None,
@@ -872,6 +923,9 @@ class MkArbFree:
                           ):
         """
         Stand-alone smooth or linear fit to a given surface
+
+        ``quote_weights`` optionally gives, per expiry, one weight per active quote. The weights multiply the distance outside
+        bid/ask in the objective or, if ``mid_fit_weight`` is 1 and there is no such term, the distance from the mid.
         """
         def message(with_cols : bool = True) -> str:
             if message_context is None:
@@ -892,6 +946,7 @@ class MkArbFree:
         assert T == len(strikes) == len(xstrikes) == len(asks) == len(bids) == len(variances), f"Internal error: length of expiries {len(expiries)}, strikes {len(strikes)}, xstrikes {len(xstrikes)}, asks {len(asks)}, bids {len(bids)}, and variances {len(variances)} must all be the same."
         assert xguessed_p is None or len(xguessed_p) == T, f"Internal error: length of xguessed_p {len(xguessed_p)} must be the same as length of expiries {T}."
         assert masks is None or len(masks) == T, f"Internal error: length of masks {len(masks)} must be the same as length of expiries {T}."
+        assert quote_weights is None or len(quote_weights) == T, f"Internal error: length of quote_weights {len(quote_weights)} must be the same as length of expiries {T}."
 
         with verbose.write_t(f"\r{message()}Finding {'linear' if self.smoothness is None else f'{self.smoothness:.2f}-smooth'} arbitrage-free prices {'between bid/ask ' if hard_fit else ''}across {sum( len(xt) for xt in xstrikes )} strikes... ", end='') as tme:
             variables   = []
@@ -984,7 +1039,8 @@ class MkArbFree:
                         fit_mid >= bid_t + half_spread * self._eps_no_arb - cp.multiply(whalf_spread, e_box)
                     ]
 
-                    objective += (1. - eff_mid_fit_weight) * cp.sum(e_box)
+                    omega_t    = quote_weights[t] if quote_weights is not None else None
+                    objective += (1. - eff_mid_fit_weight) * ( cp.sum(e_box) if omega_t is None else cp.sum(cp.multiply(omega_t, e_box)) )
                     del e_box
 
                 if eff_mid_fit_weight > 0.:
@@ -999,7 +1055,8 @@ class MkArbFree:
                         mid_t - fit_mid <= cp.multiply(whalf_spread, z_mid),
                     ]
 
-                    objective += eff_mid_fit_weight * cp.sum(z_mid)
+                    omega_t    = quote_weights[t] if quote_weights is not None and eff_mid_fit_weight >= 1. else None
+                    objective += eff_mid_fit_weight * ( cp.sum(z_mid) if omega_t is None else cp.sum(cp.multiply(omega_t, z_mid)) )
                     del z_mid
 
                 xdensities.append(q_t)

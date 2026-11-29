@@ -43,10 +43,22 @@ In the surface fit, if the first solver stops early with fewer than 90% of quote
 |---|---|---|
 | `smoothness` | `None` | SANOS smoothness η: the smoothing kernel has volatility `√η` times the at-the-money volatility. `None` for linear (`0` is converted to `None`); for example `0.1` or `0.25`. |
 | `surface_expiry_linear` | `True` | Keep the per-expiry step linear when fitting a smooth surface. |
-| `mid_fit_weight` | `0.1` | Weight `w` of the objective: 1 fits the mids only; 0 only penalizes distance outside bid/ask. |
+| `mid_fit_weight` | `0.1` | Weight `w` of the objective, which selects the method: 1 fits the mids only, has fewer variables and is the fastest; a small value fits to the bid/ask. |
+| `reweight_max_iter` | `1` | Maximum number of surface fits. Above 1, the fit is repeated with reweighted quotes; see below. |
+| `reweight_min_within` | `0.9` | Reweighting stops once this share of quotes is within bid/ask. |
 | `min_half_spread` | `1e-4` | Spread floor for weighting and error statistics, in normalized units. |
 | `min_dlv`, `max_dlv` | `None` | Optional bounds on discrete local volatility. |
 | `timeout_seconds` | `300` | Solver time limit per fit, in seconds. It is excluded from the cache key. |
+
+### Reweighting
+
+A single fit minimizes summed distances, not the number of quotes outside bid/ask. When the surface cannot reach every quote, it spreads the shortfall over many small misses. Reweighting targets the count instead:
+
+1. Fit once with all quotes weighted equally.
+2. Weight each quote by `1 / (excess + 0.1)`, with its excess from the previous fit in half-spreads, and fit again. Quotes that are inside or nearly inside become expensive to miss; quotes far outside become cheap.
+3. Repeat until `reweight_min_within` of the quotes are within bid/ask, a fit gains less than 0.25 points, or `reweight_max_iter` fits are done. The fit with the highest share within bid/ask is kept.
+
+The weights multiply the distance outside bid/ask, or the distance from the mid when `mid_fit_weight` is 1. Reweighting raises the share within bid/ask and worsens the fit of the quotes that stay outside, so the mean excess of those quotes rises. Each further fit costs about as much as the first.
 
 ## Example
 

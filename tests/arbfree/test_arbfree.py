@@ -302,3 +302,42 @@ def test_surface_fit_runs_other_solver_after_poor_early_stop(monkeypatch, thresh
     messages = [str(w.message) for w in caught]
     assert any("running the other solver" in m for m in messages) == (len(expected_calls) == 2)
     _assert_surface_result_invariants(result, expiries, strikes, bids, asks, fitsx_within_quotes=True, calendar_tolerance=1e-8)
+
+
+def test_reweighting_is_part_of_the_configuration_only_when_it_is_on() -> None:
+    key = lambda config: named_unique_filename48_8("x", config)
+    assert key(MkArbFree(smoothness=.1, reweight_min_within=.5)) == key(MkArbFree(smoothness=.1))      # one fit: the threshold is not used
+    assert key(MkArbFree(smoothness=.1, reweight_max_iter=4)) != key(MkArbFree(smoothness=.1))
+    assert key(MkArbFree(smoothness=.1, reweight_max_iter=4, reweight_min_within=.75)) != key(MkArbFree(smoothness=.1, reweight_max_iter=4))
+    assert str(MkArbFree(smoothness=.1, reweight_max_iter=4, reweight_min_within=.75)).endswith(",rw=4@0.75")
+    assert "rw=" not in str(MkArbFree(smoothness=.1))
+
+
+@pytest.mark.parametrize("mid_fit_weight", [.01, 1.])
+def test_reweighting_repeats_the_surface_fit_and_keeps_the_best(monkeypatch, mid_fit_weight) -> None:
+    """The weights go on the bid/ask penalty, or on the mid distance of a pure mid fit; the share within bid/ask never falls."""
+    expiries, strikes, bids, asks = surface_sample(False)
+    tight = bids, asks                                           # at this smoothness the surface cannot reach most of the quotes
+    calls, fit = [], MkArbFree.surface_densities
+
+    def recording(self, **kwargs):
+        if len(kwargs["expiries"]) > 1:
+            calls.append(kwargs.get("quote_weights"))
+        return fit(self, **kwargs)
+
+    monkeypatch.setattr(MkArbFree, "surface_densities", recording)
+    def within(model):
+        return np.mean(np.concatenate([(f >= b) & (f <= a) for f, b, a in zip(model.fitsX, model.bids, model.asks)]))
+    config = dict(smoothness=1.1, mid_fit_weight=mid_fit_weight)
+    once = MkArbFree(**config)(expiries, strikes, *tight, verbose=Context.quiet)
+    assert len(calls) == 1 and calls[0] is None and within(once) < 1.
+    calls.clear()
+    again = MkArbFree(**config, reweight_max_iter=3, reweight_min_within=1.)(expiries, strikes, *tight, verbose=Context.quiet)
+    assert 2 <= len(calls) <= 3 and calls[0] is None
+    weights = np.concatenate(calls[1])
+    assert np.mean(weights) == pytest.approx(1.) and weights.min() > 0. and weights.max() > weights.min()
+    assert within(again) >= within(once)
+    # the threshold is already met: no further fit
+    calls.clear()
+    MkArbFree(**config, reweight_max_iter=3, reweight_min_within=.01)(expiries, strikes, *tight, verbose=Context.quiet)
+    assert len(calls) == 1

@@ -407,6 +407,12 @@ def timing_table(passes: list[dict]) -> str:
               help="Option set to fit; repeat for several. 'all': the full book. 'flt': the reduced set (at most 1,000 options; much faster)")
 @click.option('--smoothness', 'smoothnesses', type=float, multiple=True, default=(0.,), show_default=True,
               help="SANOS smoothness eta (e.g. 0.1, 0.25), 0 for the linear surface; repeat for several")
+@click.option('--mid-fit-weight', 'mid_fit_weight', type=float, default=MkArbFree.mid_fit_weight, show_default=True,
+              help="Weight w of the distance from the mid in the fit; 1 is a pure mid fit, a small value fits to the bid/ask")
+@click.option('--reweight-max-iter', 'reweight_max_iter', type=int, default=MkArbFree.reweight_max_iter, show_default=True,
+              help="Maximum number of surface fits per day; above 1 the fit is repeated with reweighted quotes")
+@click.option('--reweight-min-within', 'reweight_min_within', type=float, default=MkArbFree.reweight_min_within, show_default=True,
+              help="Reweighting stops once this share of quotes is within bid/ask")
 @click.option('--timeout-seconds', 'timeouts', type=float, multiple=True, default=(MkArbFree.timeout_seconds,), show_default=True,
               help="Solver time limit per fit; repeat with longer limits to retry the days which failed")
 @click.option('--exclude-halfdays', 'exclude_halfdays', is_flag=True, help="Exclude NYSE early-close days (included by default)")
@@ -420,6 +426,9 @@ def main(tickers : list[str],
         only_dates : tuple[dt.datetime, ...],
         populations : tuple[str, ...],
         smoothnesses : tuple[float, ...],
+        mid_fit_weight : float,
+        reweight_max_iter : int,
+        reweight_min_within : float,
         timeouts : tuple[float, ...],
         exclude_halfdays : bool,
         workers : int,
@@ -502,7 +511,8 @@ def main(tickers : list[str],
             for smoothness in smoothnesses:
                 todo, failed = dates, {}
                 for attempt, timeout_seconds in enumerate(timeouts):
-                    mk_arb_free = MkArbFree(smoothness=smoothness, timeout_seconds=timeout_seconds)
+                    mk_arb_free = MkArbFree(smoothness=smoothness, timeout_seconds=timeout_seconds, mid_fit_weight=mid_fit_weight,
+                                            reweight_max_iter=reweight_max_iter, reweight_min_within=reweight_min_within)
                     # a refresh recomputes once; the retries only fit what is still missing
                     cache_mode  = "update" if refresh and attempt == 0 else "on"
                     label       = f"{ticker} '{population}' smoothness {0 if mk_arb_free.smoothness is None else mk_arb_free.smoothness:g}, time limit {timeout_seconds:g}s"

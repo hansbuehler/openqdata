@@ -137,6 +137,7 @@ This is the complete run behind the published SPX results: six passes, one per o
 | `--date` | Fit only this date instead of a period; repeat for several. |
 | `--population` | The option set to fit: `all` (default) or `flt`; repeat for both. |
 | `--smoothness` | SANOS smoothness, 0 (default) for the linear surface; repeat for several. |
+| `--mid-fit-weight`, `--reweight-max-iter`, `--reweight-min-within` | The fit method and the [reweighting](../arbfree.md#reweighting) of `MkArbFree`. They are part of the fit's configuration, so each combination has its own cache entries. |
 | `--timeout-seconds` | Solver time limit per fit. Repeat with longer limits: the days which failed are fitted again with the next limit. |
 | `--workers`, `--threads` | Worker processes and numerical threads per worker (2 by default). Keep workers × threads within the number of cores. |
 | `--report` | Write the timing table to this file: days, failures, wall time and worker time per pass. It is rewritten after every pass. |

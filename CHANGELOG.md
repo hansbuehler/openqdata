@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Fit objective corrected: the slack of a quote now measures the distance outside bid/ask. It measured the distance from the mid, which also made the per-expiry bid/ask fit infeasible. The mid term is the sum over quotes of the distance from the mid; it was the largest distance per expiry. All fits change; fitter data version 0.58. Every reported statistic counts a price as outside when it is outside the actual bid/ask, with no tolerance.
+- `MkArbFree` has reweighting parameters, `reweight_max_iter` and `reweight_min_within`: the surface fit can be repeated with reweighted quotes to raise the share within bid/ask. Off by default.
 - Batch command `openqdata.widb.arbfree`: several option sets, smoothness levels and time limits per call, retries of failed days with longer limits, thread limit per worker, and a timing report.
 - WIDB fits: HiGHS runs first and Clarabel second. A day fit fails, and is not stored, if no point satisfies the constraints or fewer than 25% of quotes are within bid/ask.
 - Fit statistics (`openqdata.widb.fitstats`) evaluate every model on the full book and on the reduced set and report the two separately.
