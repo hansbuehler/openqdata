@@ -42,10 +42,9 @@ Usage Example
 
 This file's ``main`` can also be used to generate data manually:
 
-```bash
+::
 
-    python -m day SPX RUT NDX --period 2020-05-01 2022-01-31
-```
+    python -m openqdata.widb.day SPX RUT NDX --period 2020-05-01 2022-01-31
 
 """
 from __future__ import annotations
@@ -158,9 +157,9 @@ def collect_raw_day( ticker : str,
 
     * Downloads spot, forward, discount and option data.
     * Removes and bad days/tickers/options using :attr:`openqdata.widb.bad.BAD`.
-    * Removes options with same-day expiry, NA or zero bid prices, and bad settlement (ss_flag != '0').
+    * Removes options with same-day expiry, missing quotes, bids at or below the bid floor, locked or crossed quotes, and bad settlement (ss_flag != '0').
       By default the function also removed irregular expiries, which are holidays that were announced shortly before the expiry date, leading to data issues.
-    * Computes the implied discount factor from the zero curve and the refernece forward price from the forward table (which is off as the forward table is 15min delayed).
+    * Computes the implied discount factor from the zero curve and the reference forward price from the forward table (which is unreliable; it is stored as ``fwd_ref`` and not used for fitting).
     * Computes business days to expiry and a unique expiry ID (which includes AM/PM).
 
     Typically the result of this function is processed with :func:`enrich_day`.
@@ -171,7 +170,7 @@ def collect_raw_day( ticker : str,
         Ticker symbol, e.g. "SPX"
     d : :class:`datetime.date`
         Date for which to collect data
-    config : :class:`RawDayFilter`
+    raw_day_filter : :class:`RawDayFilter`
         Configuration for data collection
     raise_if_bad_day : bool, default ``True``
         If ``True``, raises an error if the date is in the BAD data sets. If ``False``, returns an empty data set instead. (In no other condition will an empty data set returned)
@@ -182,7 +181,7 @@ def collect_raw_day( ticker : str,
     -------
     Daily data: :class:`pandas.DataFrame`
         Cleaned DataFrame with all relevant data for the given ticker and date, with the schema :attr:`SCHEMA_RAW_DAY`.
-        This data set is not empty unless ``raise_if_bad_day`` is True and the date/ticker is in the BAD data sets.
+        This data set is not empty unless ``raise_if_bad_day`` is False and the date/ticker is in the BAD data sets.
 
     Raises
     ------
@@ -717,7 +716,7 @@ def enrich_day( ticker : str, d : dt.date, raw_data : pd.DataFrame|None = None, 
         Ticker symbol, e.g. "SPX"
     d : :class:`datetime.date`
         Date for which to collect data
-    data : :class:`pandas.DataFrame` | None, default ``None``
+    raw_data : :class:`pandas.DataFrame` | None, default ``None``
         Raw data for the given ticker and date. If ``None``, data will be generated
         using :func:`collect_raw_day`.
     raw_day_filter : :class:`RawDayFilter`

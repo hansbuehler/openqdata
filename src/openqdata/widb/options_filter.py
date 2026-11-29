@@ -50,7 +50,7 @@ class OptionsFilter:
                                                 # * Drop ``spot``
                                                 # * Add ``spot_ret``: the return of the spot price compared to the previous day, i.e. ``spot / spot_prev - 1``.
                                                 # * Divide the following fields by spot: ``spot_prev``, ``call_ask``, ``call_bid``, ``fwd``, ``strike``, ``mkt_call_bid``, ``mkt_put_bid``, ``mkt_call_ask``, ``mkt_put_ask``.
-    max_num_options: int = 1000                 #: Maximum number of options. Options are sorted by NMS5, expiry and call/put, and only the top max_num_options are kept. This is applied after all other filters.#
+    max_num_options: int = 1000                 #: Maximum number of options per day. If more remain after all other filters, ten per expiry are reserved and the rest is filled with the smallest ``abs(nms)``.
     max_business_days_to_expiry: int = 252*3    #: Maximum business days to expiry.
     max_nms: float|tuple[float,float] = (-5.,2.) #: Maximum |NMS5| or a tuple with NMS5_lower<0<NMS5_upper.
     nms_use_atm : bool = True                   #: Whether to use NMS5 with the ATM volatility instead of the actual NMS5. 

@@ -6,10 +6,12 @@ The [WIDB benchmark data](pipeline.md) pair cleaned option quotes with an arbitr
 
 A model is fitted to one of two sets of a day's options:
 
+The code calls the set a model is fitted to its `population`.
+
 - **Full book (`all`):** every paired quote that passes the cleaning. This is the reference set.
 - **Reduced set (`flt`):** a selection of at most 1,000 liquid, near-the-money options from the full book. It exists only to make fitting fast.
 
-The share of quotes within bid/ask depends on the quotes it is measured on. The reduced set is the easier target: it has fewer strikes, and they are the liquid ones. Each model is therefore evaluated on both sets, and the results are reported **per set**. Compare numbers within a table, not across the two tables.
+The share of quotes within bid/ask depends on the quotes it is measured on, so a figure for a model fitted to one set cannot be compared with a figure for a model fitted to the other. Each model is therefore evaluated on both sets, and the results are reported **per set**. Compare numbers within a table, not across the two tables.
 
 ## Measures
 
@@ -22,6 +24,8 @@ A daily observation is a paired call and put at one strike and expiry. All measu
 Daily values are averaged with each day counting once, whatever its size.
 
 ## Results for SPX
+
+> These tables and figures were produced with fitter data version 0.52, before the correction of the fit objective (version 0.56). They are being regenerated.
 
 ### Measured on the full book
 
@@ -90,4 +94,4 @@ print(stats["within_all_percent"], stats["within_flt_percent"], stats["mean_exce
 
 ## Excluded dates
 
-Dates in [`BAD.DAYS_ALL` and `BAD.DAYS_TICKER`](../../src/openqdata/widb/bad.py) are excluded from both sets, and expiries in `IRREGULAR_EXPIRES` are removed from every day. The batch commands skip these dates.
+Dates in [`BAD.DAYS_ALL` and `BAD.DAYS_TICKER`](../../src/openqdata/widb/bad.py) are excluded from both sets, and expiries in `IRREGULAR_EXPIRES` are removed from every day. The batch command skips the dates in `BAD.DAYS_ALL`; a date in `BAD.DAYS_TICKER` is stored as an empty fit for that ticker and left out of the statistics.

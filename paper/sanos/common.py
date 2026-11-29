@@ -46,7 +46,7 @@ def output_dir(path: Path | None) -> Path:
 
 
 def load_day(d: date, *, live: bool, expiry_filter=None) -> pd.DataFrame:
-    """Return the cleaned and enriched WIDB day (the full eligible book) for ``TICKER``."""
+    """Return the cleaned and enriched WIDB day (the full book) for ``TICKER``."""
     from cdxcore.verbose import Context
 
     from openqdata.widb.day import ExpiryFilter, RawDayFilter, enrich_day

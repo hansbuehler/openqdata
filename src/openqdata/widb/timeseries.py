@@ -50,9 +50,9 @@ class TimeSeriesDefinition:
     """
     User-definition of a time series for experimentation.
     """
-    raw_day_filter : RawDayFilter  = RawDayFilter()  # Configuration for data collection for the raw day data for basic data cleaning using :func:`raw_collect_raw_day_day`.
+    raw_day_filter : RawDayFilter  = RawDayFilter()  # Configuration for data collection for the raw day data for basic data cleaning using :func:`collect_raw_day`.
     expiry_filter : ExpiryFilter   = ExpiryFilter()  # Filter for expiries to be able to compute implied forwards. This will be passed to :func:`enrich_day` for each day.
-    mk_arb_free : MkArbFree|None   = MkArbFree()     # Optional linear no-arbitrage filter which generates per expiry a no-arb ``fit1`` between bid/ask, and for the entire surface ``fitX`` which  
+    mk_arb_free : MkArbFree|None   = MkArbFree()     # Optional no-arbitrage fit which generates per expiry a no-arb ``fit1`` between bid/ask, and for the entire surface ``fitX`` which  
                                                      # may not fit within bid/ask. This function also generates a ``mask mask_arb_free`` field indicating which options were
                                                      # fitted successfully (those which were not showed actionable static arbitrage on a given expiry).            
     options_filter : OptionsFilter = OptionsFilter() # How many options to extract and how, every day using :func:`filter_options_day`.
@@ -160,7 +160,7 @@ def build_time_series(
         Includes:
         
         * ``raw_day_filter`` of :class:`RawDayFilter`: 
-            Configuration for data collection for the raw day data for basic data cleaning using :func:`raw_collect_raw_day_day`.
+            Configuration for data collection for the raw day data for basic data cleaning using :func:`collect_raw_day`.
         * ``expiry_filter`` of :class:`ExpiryFilter`:
             Filter for expiries to be able to compute implied forwards. This will be passed to :func:`enrich_day` for each day.
         * ``mk_arb_free`` of :class:`MkArbFree` | None:

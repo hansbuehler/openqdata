@@ -63,8 +63,8 @@ Source: [day.py](../../src/openqdata/widb/day.py), [bad.py](../../src/openqdata/
 
 `MkArbFree` first fits each expiry on its own with a linear model, then fits one arbitrage-free surface across expiries:
 
-- **Per expiry.** The fitter extends the strike range, masks strikes that cannot be fitted within bid/ask, and drops expiries with fewer than 5 usable strikes or unusable boundary slopes.
-- **Surface.** `smoothness=None` (or `0`) gives the linear surface; `0.1` and `0.25` give SANOS surfaces. The objective is `0.9 ×` the sum over quotes of the distance outside bid/ask, plus `0.1 ×` the largest distance from the mid per expiry (`mid_fit_weight=0.1`), both in half-spreads. The distance is counted from a point `1e-5` of the half-spread inside bid/ask, so a fit that can be inside is strictly inside.
+- **Per expiry.** The fitter adds a strike below and above the quotes where the call is at intrinsic value, trimming boundary strikes whose slope does not allow it. It masks strikes that cannot be fitted within bid/ask, drops an expiry if fewer than half of its strikes can be fitted, and drops expiries with fewer than 5 strikes.
+- **Surface.** `smoothness=None` (or `0`) gives the linear surface; `0.1` and `0.25` give SANOS surfaces, where the smoothness η sets the smoothing kernel's volatility to `√η` times the at-the-money volatility. The [objective](../arbfree.md#classes) penalizes the distance outside bid/ask in half-spreads, plus a small weight on the largest distance from the mid.
 
 `mk_arb_free_day` returns **all rows of the retained expiries**: `mask_arb_free` marks the strikes active in the per-expiry fit, `pure_fit1_*` is the per-expiry fit and `pure_fitX_*` the surface fit. The calibration quotes `pure_bid_price` / `pure_ask_price` are never replaced by fitted values.
 
@@ -81,7 +81,7 @@ A solver that stops early contributes its last iterate only if that point satisf
 
 A day's fit **fails**, raises an error and is not stored, if after both solvers:
 
-- no point satisfies the constraints within numerical tolerance, or
+- no point satisfies the constraints within numerical tolerance, or no boundary strike can be found for an expiry, or
 - fewer than **25%** of the day's quotes are within bid/ask, that is, 75% or more are outside.
 
 The 90% threshold above only decides whether the second solver runs; it never fails a fit.
@@ -100,7 +100,7 @@ from openqdata.widb.sanos import fit_sanos_day
 rows = fit_sanos_day("SPX", date(2025, 1, 3), MkArbFree(smoothness=0.1))
 ```
 
-The filters are applied in this order:
+The filters, in the order of the table (the output normalization does not affect the selection):
 
 | Parameter | Default | Effect |
 |---|---|---|
@@ -115,7 +115,7 @@ The filters are applied in this order:
 
 **The cap.** If more than 1,000 rows remain, ten per expiry are reserved, including the nearest strike on each side of the money, and the remaining slots are filled with the smallest `abs(nms)` across all expiries. The window uses `nms_atm`; the ranking uses the fixed-scale `nms`.
 
-`NMS5` is normalized log-moneyness with a five-business-day floor on maturity and the log-strike scale `log(1.1)`.
+`NMS5` is log-moneyness divided by a volatility scale and the square root of maturity, with five business days added to the maturity so that it stays finite at short expiries.
 
 Source: [options_filter.py](../../src/openqdata/widb/options_filter.py), [sanos.py](../../src/openqdata/widb/sanos.py).
 
@@ -134,7 +134,7 @@ This is the complete run behind the published SPX results: six passes, one per o
 
 | Option | Meaning |
 |---|---|
-| `--population` | `all` (default) or `flt`; repeat for both. |
+| `--population` | The option set to fit: `all` (default) or `flt`; repeat for both. |
 | `--smoothness` | SANOS smoothness, 0 (default) for the linear surface; repeat for several. |
 | `--timeout-seconds` | Solver time limit per fit. Repeat with longer limits: the days which failed are fitted again with the next limit. |
 | `--workers`, `--threads` | Worker processes and numerical threads per worker (2 by default). Keep workers × threads within the number of cores. |

@@ -63,7 +63,7 @@ The daily pipeline is built on this client:
 - `collect_raw_day` cleans one day of quotes.
 - `enrich_day` adds implied forwards, normalized prices and Greeks.
 - `mk_arb_free_day` fits an arbitrage-free surface to the full book: linear, or SANOS with `smoothness > 0`.
-- `filter_options_day` selects eligible options, and `fit_sanos_day` fits that selection.
+- `filter_options_day` selects the reduced set of at most 1,000 options, and `fit_sanos_day` fits it.
 - `build_time_series` packs many days into arrays.
 
 The [WIDB benchmark data](../widb-benchmark/pipeline.md) page documents each stage, its defaults and Python examples. The result is cleaned quotes with an arbitrage-free interpolation.

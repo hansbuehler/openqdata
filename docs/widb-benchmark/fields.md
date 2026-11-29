@@ -38,23 +38,23 @@ The raw, enriched and fitted schemas are cumulative. The declarations in [day.py
 
 These original quotes remain licensed observations. Keeping them alongside the fit does not mean they are all active in the fitting objective. In particular, the selected dataset omits unselected rows, and the internal fitter can mask strikes. The cleaning is documented in the [pipeline](pipeline.md#1-cleaning-rawdayfilter-and-collect_raw_day).
 
-### Constructed reference calls and normalized fitting coordinates
+### Call quotes and normalized fitting coordinates
 
 Let `F = fwd`, `D = df`, and `k = strike/F`. A normalized call price is `c = C/(D*F)`. The `pure_*` fields always use these forward-normalized, undiscounted coordinates.
 
 | Field | Meaning and units |
 | --- | --- |
 | `pure_strike` | `k = strike/fwd`; dimensionless. |
-| `pure_bid_price`, `pure_ask_price` | Constructed reference call bid and ask, divided by `df*fwd`, after implied-volatility repricing. These are the calibration quotes, not the two original call/put markets. |
+| `pure_bid_price`, `pure_ask_price` | The call quote's bid and ask, divided by `df*fwd`, after implied-volatility repricing. These are the calibration quotes, not the two original call/put markets. |
 | `call_bid`, `call_ask` | The same call quotes in option price units: `df*fwd*pure_*_price`. **These are the recommended market quotes of a row:** SANOS is fitted to them and fit quality is reported against them. They are not the original call quotes. |
-| `bid_vol`, `ask_vol` | Black–Scholes implied volatilities of the reference call quotes, annualized on `tte_y` and expressed as decimals, e.g. `0.2` for 20%. |
+| `bid_vol`, `ask_vol` | Black–Scholes implied volatilities of the call quotes, annualized on `tte_y` and expressed as decimals, e.g. `0.2` for 20%. |
 | `pure_bid_delta`, `pure_ask_delta` | Black–Scholes call deltas in the normalized forward coordinates, at the corresponding quote implied volatility. |
 | `pure_bid_gamma`, `pure_ask_gamma` | Corresponding normalized Black–Scholes gammas. |
 | `pure_bid_vega`, `pure_ask_vega` | Corresponding normalized Black–Scholes vegas, per unit volatility, not per percentage point. |
 | `pure_bid_theta`, `pure_ask_theta` | Corresponding normalized Black–Scholes derivative with respect to remaining year fraction, holding volatility fixed. The library uses positive time-to-maturity theta, not negative calendar-time decay. |
 | `pure_bid_dk`, `pure_ask_dk` | Corresponding Black–Scholes derivatives with respect to normalized strike `k`. |
 
-The reference-call midpoint lies halfway between the higher call-equivalent bid and lower call-equivalent ask; its spread is the smaller original call/put spread. It need not be the actual intersection of the two quote intervals. See [forwards and WRDS data issues](forwards.md) for how often the two markets of a row do not overlap.
+The call quote's midpoint lies halfway between the higher call-equivalent bid and lower call-equivalent ask; its spread is the smaller original call/put spread. It need not be the actual intersection of the two quote intervals. See [forwards and WRDS data issues](forwards.md) for how often the two markets of a row do not overlap.
 
 ### Fitted row fields
 

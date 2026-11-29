@@ -1,4 +1,4 @@
-"""Versioned daily SANOS fits to the linearly cleaned, filtered option population."""
+"""Daily fits, linear or SANOS, to the reduced set: at most 1,000 options selected from the linearly fitted full book."""
 from __future__ import annotations
 
 import datetime as dt
@@ -30,8 +30,8 @@ def _uid(kind):
 
 
 def _selected(ticker, d, sanos, raw_day_filter, expiry_filter, options_filter, raise_if_bad_day, override_cache_mode, verbose):
-    """The eligible-option selection: full-book linear cleaning, then ``options_filter``."""
-    verify_inp(not options_filter.normalize, lambda: "Filtered SANOS fits require native coordinates")
+    """The reduced set: the linearly fitted full book, filtered by ``options_filter``."""
+    verify_inp(not options_filter.normalize, lambda: "Fits to the reduced set require native coordinates: use OptionsFilter(normalize=False)")
     return filter_options_day(ticker, d, raw_day_filter=raw_day_filter,
                               expiry_filter=expiry_filter, mk_arb_free=sanos.to_linear(),
                               options_filter=options_filter, raise_if_bad_day=raise_if_bad_day,
@@ -50,7 +50,7 @@ def fit_sanos_model_day(ticker: str, d: dt.date, sanos: MkArbFree, *,
                         raise_if_bad_day: bool = True,
                         override_cache_mode: CacheMode | None = None,
                         verbose: Context = Context.all) -> dict:
-    """Fitted model and fit statistics for the eligible-option selection of one WIDB day.
+    """Fitted model and fit statistics for the reduced set of one WIDB day.
 
     This is the cached fit behind :func:`fit_sanos_day`; see :func:`openqdata.widb.arbfree.fit_model`
     for the returned dictionary. ``selected`` optionally supplies the already computed selection.
@@ -73,7 +73,7 @@ def fit_sanos_day(ticker: str, d: dt.date, sanos: MkArbFree, *,
                   raise_if_bad_day: bool = True,
                   override_cache_mode: CacheMode | None = None,
                   verbose: Context = Context.all) -> pd.DataFrame:
-    """Fit after full-book linear cleaning and eligibility selection.
+    """Fitted rows of the reduced set of one WIDB day.
 
     The output has the standard daily fitted-row schema. Its cache includes the
     selection configuration, separately from full-book mk_arb_free_day entries.

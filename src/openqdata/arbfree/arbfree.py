@@ -1,28 +1,25 @@
 """
-Make arbfree markets
-=====================
+Arbitrage-free fits of option markets
+=====================================
 
-This module contains :class:`MkArbFree`, a utility class 
-has two main modes:
+:class:`MkArbFree` fits arbitrage-free call prices to bid/ask quotes. It has two modes:
 
-* ``expiry``: fits per expiry an arbitrage-free mid price within the bid-ask spread,
-  and drops any expiries for which this is not possible as it implies actionable arbitrage.
+* ``expiry``: fits each expiry on its own. Strikes which cannot be fitted within bid/ask are masked, and an
+  expiry is dropped if fewer than half of its strikes can be fitted.
 
-  This is a pre-processor for any benchmark which attempts to fit arbitrage-free models
-  to otherwise arbitrageable data. It is also a useful tool to detect and handle arbitrage in the data, which is a common issue
-  in WIDB data.
+* ``surface`` (the default): after the per-expiry step, fits one surface without calendar or strike arbitrage
+  across all expiries. With ``smoothness=None`` the surface is linear between strikes; with ``smoothness > 0``
+  it is a SANOS surface. For the linear surface a fit within bid/ask exists, up to numerical precision,
+  if and only if the quotes are free of arbitrage.
 
-* ``surface``: fits a fully arbitrage free surface, on a strike grid which theoretically means
-  that a mid-price fit exists if and only if the
-  resulting fit is within bid/ask spread. 
+:meth:`MkArbFree.__call__` returns an :class:`ArbFreePricer`, which holds the fit and prices arbitrary strikes
+and expiries.
 
-  This function can become very slow.
+The surface fit minimizes, summed over expiries, ``(1-w) * sum_i e_i + w * z`` with ``w = mid_fit_weight``.
+``e_i`` is the distance of quote ``i`` outside bid/ask and ``z`` the largest distance from the mid among the
+expiry's quotes, both divided by the half spread floored at ``min_half_spread``.
 
-The :meth:`MkArbFree.__call__` function returns an :class:`ArbFreePricer` class which contains the fit to the market and can also compute option
-prices for arbitrary strikes and expiries using the fitted model.
-
-*Developer note:*
-A really diffult day for testing (likely very wrong data) is ``SPX 2005-11-21``.*
+*Developer note:* a difficult day for testing, probably with wrong data, is ``SPX 2005-11-21``.
 """
 
 from __future__ import annotations
@@ -67,10 +64,10 @@ class ArbFreePricer(PrettyObject):
     * ``input_index``: array of size ``(T,)`` which maps each returned expiry to the index of the input expiry it corresponds to. In other words ``output_expiries == [ input_expiries[j] for j in input_index ]``.
 
     * ``masks``: a list of ``T`` boolean masks by expiry indicating which strikes were considered during the no-arb fit.
-        The mask for expory ``j`` has the same length ``Nj`` as the ``strikes[ input_expiries[j] ]``.
+        The mask for expiry ``j`` has the same length ``Nj`` as the ``strikes[ input_expiries[j] ]``.
 
-        The mask is False for strikes which were dropped because they had zero implied density in the per-expiry fit, and for strikes which were dropped because they had too steep bid-ask slopes at the boundaries.
-        The fit minimizes ``max( 0, fit[mask] - ask[mask] ) + max( 0, bid[mask] - fit[mask] )``.
+        The mask is False for boundary strikes which were trimmed when extending the strike range, and for strikes which the per-expiry fit could not fit within bid/ask.
+        The fit penalizes ``max( 0, fit[mask] - ask[mask] ) + max( 0, bid[mask] - fit[mask] )`` in half spreads; see the module documentation for the objective.
 
     * ``strikes``: a copy of the ``T`` input strike arrays for the expiries used.
 
@@ -343,13 +340,13 @@ class ArbFreePricer(PrettyObject):
         Returns
         -------
         Errors : :class:`PrettyObject`
-            A dictionary-lik object with the following fields:
+            A dictionary-like object with the following fields:
             * ``fits``: list of fitted prices for the input strikes, per expiry.
             * ``fit_vols``: list of fitted vols for the input strikes, per expiry.
-            * ``fit_errs``: list of fitting errors for the input strikes, per expiry, where the error is defined as the distance to the bid/ask spread in units of half-spread, i.e. ``max( 0, fit - ask ) + max( 0, bid - fit) / max( 0.5*(ask-bid), self.min_half_spread )``.
-            * ``pcnt_fit``: the percentage of strikes for which the fit is outside the bid/ask spread, i.e. ``sum( fit_errs > 0 ) / len(fit_errs)``.
-            * ``median_fit_err``: the median fitting error among strikes for which the fit is outside the bid/ask spread, i.e. ``median( fit_errs[fit_errs>0.] )``.
-            * ``mean_fit_err``: the mean fitting error among strikes for which the fit is outside the bid/ask spread, i.e. ``mean( fit_errs[fit_errs>0.] )``.
+            * ``fit_errs``: list of fitting errors for the input strikes, per expiry: the distance outside bid/ask in half spreads, ``( max( 0, fit - ask ) + max( 0, bid - fit ) ) / max( 0.5*(ask-bid), min_half_spread )``.
+            * ``pcnt_fit``: despite its name, the fraction (between 0 and 1) of strikes whose fit is outside the bid/ask spread, ``sum( fit_errs > 0 ) / len(fit_errs)``.
+            * ``median_err``: the median fitting error among strikes whose fit is outside the bid/ask spread, ``median( fit_errs[fit_errs>0.] )``; zero if there are none.
+            * ``mean_err``: the mean fitting error among strikes whose fit is outside the bid/ask spread, ``mean( fit_errs[fit_errs>0.] )``; zero if there are none.
 
         """
         return _compute_market_fit( lambda expires, strikes, and_vols : self.price( expiries=expires, strikes=strikes, and_vols=and_vols ),
@@ -427,24 +424,25 @@ class MkArbFree:
     A utility class which generates a "closest" arbitrage free market using the ideas from the paper https://papers.ssrn.com/sol3/papers.cfm?abstract_id=2642630.
 
     Given a market with expiries, strikes, bid and asks this functional:
-    1) Expands the strike range following https://arxiv.org/pdf/2601.11209 remark 2.7, and drops expiries with too few strikes or with too steep bid-ask slopes at the boundaries.
-    2) Fits per expiry a linear no-arbitrage mid price within the bid-ask spread. It drops any expiries for which this is not possible as it implies actionable arbitrage. The function 
-       then drops all strikes which have an implied probability density of zero (which means the fitted mid is linear at those strikes).
-    3) The function then fits a fully arbitrage free surface, on a strike grid which theoretically means that a mid-price fit exists if and only if the
-        resulting fit is within bid/ask spread. The strike grid used is returned as ``mstrikes``.
+    1) Expands the strike range following https://arxiv.org/pdf/2601.11209 remark 2.7: it adds one strike below and one above the quotes where the call is at intrinsic value,
+       trimming boundary strikes whose slope does not allow this. Expiries with fewer than ``min_strikes_per_expiry`` strikes are dropped. If no boundary strike can be found the fit fails with an error.
+    2) Fits per expiry a no-arbitrage price within the bid-ask spread. Strikes which cannot be fitted within bid/ask are masked; an expiry is dropped if fewer than half
+       of its strikes can be fitted.
+    3) In ``surface`` mode, fits a surface free of calendar and strike arbitrage across the remaining expiries. For the linear surface a fit within bid/ask exists if and only if
+       the quotes are free of arbitrage. The strike grid used is returned as ``mstrikes``.
 
     See :meth:`MkArbFree.__call__` for more details on the input and output of this functional.
     """
-    no_arb_mode             : str = "surface"  # Whether to enforce no-arbirage: "expiry" or "surface".
-    smoothness              : float|None = None # Whether to impose SANOS smoothness.
+    no_arb_mode             : str = "surface"  #: "expiry": per-expiry fits only. "surface": also fit one arbitrage-free surface across expiries.
+    smoothness              : float|None = None #: SANOS smoothness eta: the smoothing kernel has volatility sqrt(eta) times the ATM volatility. None or 0 is the linear surface.
     surface_expiry_linear   : bool = True  # In 'surface' mode, if smoothness is > 0, whether to run per 'expiry' in linear mode.
 
     # control over process parameters
-    min_half_spread         : float = 1E-4 #: Minimum bid/ask spread. The optimization is weighted by inverse half spread.
-    mid_fit_weight          : float = 0.1  #: Weight for fitting to the mid prices of options, where 1 means mid-price fit only is active, while 0 means to fit only a linear penalty for exceeding bid-ask.
+    min_half_spread         : float = 1E-4 #: Floor on the half bid/ask spread which scales the fit errors and the objective.
+    mid_fit_weight          : float = 0.1  #: Weight w of the largest distance from the mid per expiry; 1-w weights the sum of the distances outside bid/ask. See the module documentation.
     min_atm_vol             : float = 0.05 #: Minimum ATM vol.
-    min_dlv                 : float|None = None #: Minimum DLV (difference of log-volatilities between consecutive expiries) to consider an expiry as non-degenerate.
-    max_dlv                 : float|None = None  #: Maximum DLV (difference of log-volatilities between consecutive expiries) to consider an expiry as non-degenerate.
+    min_dlv                 : float|None = None #: Optional lower bound on the discrete local volatility (DLV) of the surface.
+    max_dlv                 : float|None = None  #: Optional upper bound on the discrete local volatility (DLV) of the surface.
 
     # timeout
     timeout_seconds         : float|None = 60.*5. #: Time limit for the optimization solver, in seconds. This is passed to the CVXPY solver options as "time_limit".
@@ -506,18 +504,19 @@ class MkArbFree:
                 strikes        : list[np.ndarray],
                 bids           : list[np.ndarray],
                 asks           : list[np.ndarray], *,
-                vols           : np.ndarray|float|None = None, # forward volatilities per expiry, used for the strike expansion step. If a float is provided, it is used for all expiries. If None, it is estimated from the data as the median of the implied vols.
+                vols           : np.ndarray|float|None = None, # ATM volatilities per expiry, used for smoothing; a float applies to all expiries, None estimates them from the quotes
                 message_context: str|callable[[], str] | None = None,
                 verbose        : Context = Context.all ) -> ArbFreePricer:
         """
         Make market data arbitrage-free using ideas from the paper https://papers.ssrn.com/sol3/papers.cfm?abstract_id=2642630.
 
         Given a market with expiries, strikes, bid and asks this functional:
-        1) Expands the strike range following https://arxiv.org/pdf/2601.11209 remark 2.7, and drops expiries with too few strikes or with too steep bid-ask slopes at the boundaries.
-        2) Fits per expiry a linear no-arbitrage mid price within the bid-ask spread. It drops any expiries for which this is not possible as it implies actionable arbitrage. The function 
-           then drops all strikes which have an implied probability density of zero (which means the fitted mid is linear at those strikes).
-        3) The function then fits a fully arbitrage free surface, on a strike grid which theoretically means that a mid-price fit exists if and only if the
-           resulting fit is within bid/ask spread. The strike grid used is returned as ``mstrikes``.
+        1) Expands the strike range following https://arxiv.org/pdf/2601.11209 remark 2.7: it adds one strike below and one above the quotes where the call is at intrinsic value,
+           trimming boundary strikes whose slope does not allow this. Expiries with fewer than ``min_strikes_per_expiry`` strikes are dropped. If no boundary strike can be found the fit fails with an error.
+        2) Fits per expiry a no-arbitrage price within the bid-ask spread. Strikes which cannot be fitted within bid/ask are masked; an expiry is dropped if fewer than half
+           of its strikes can be fitted.
+        3) In ``surface`` mode, fits a surface free of calendar and strike arbitrage across the remaining expiries. For the linear surface a fit within bid/ask exists if and only if
+           the quotes are free of arbitrage. The strike grid used is returned as ``mstrikes``.
 
         This function is usually very fast, but it can get stuck when the overall surface is close to arbitrage in areas which have very little
         room to adjust. 
@@ -545,7 +544,7 @@ class MkArbFree:
         
         Returns
         -------
-        Extended market: ``dict``
+        Fitted market: :class:`ArbFreePricer`
            See above.
         """
         def message(with_cols : bool = True) -> str:
@@ -738,7 +737,7 @@ class MkArbFree:
                 return "Expiry fit"
             else:
                 return msg + " expiry fit"
-        verbose.write(lambda : f"\r{expiry_message()}: Generated {len(r.expiries)} {'linear' if self.smoothness is None else f'{self.smoothness:.2f}-smooth'} {'arbitrage-free ' if self.no_arb_mode != 'off' else ''}expiries with extended strikes from {T} market expiries. This took {tme}.")
+        verbose.write(lambda : f"\r{expiry_message()}: Generated {len(r.expiries)} {'linear' if self.smoothness is None else f'{self.smoothness:.2f}-smooth'} arbitrage-free expiries with extended strikes from {T} market expiries. This took {tme}.")
 
         if self.no_arb_mode != "surface":
             r._make_numpy()

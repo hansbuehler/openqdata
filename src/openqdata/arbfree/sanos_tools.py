@@ -30,7 +30,7 @@ from openqdata.biz_calendar import DAYS_PER_YEAR, ONE_MINUTE
 @dataclass(frozen=True)
 class SanosPricer:
     """
-    Arbitrage-Free Option pricer based on `DLV/SANOS <http://arxiv.org/abs/2211.13227>`_.
+    Arbitrage-free option pricer based on `DLV <http://arxiv.org/abs/2211.13227>`_ and `SANOS <https://arxiv.org/abs/2601.11209>`_.
     """
 
     smoothness      : float|None        # SANOS smoothness or None for linear model.
@@ -224,13 +224,13 @@ class SanosPricer:
         Returns
         -------
         Errors : :class:`PrettyObject`
-            A dictionary-lik object with the following fields:
+            A dictionary-like object with the following fields:
             * ``fits``: list of fitted prices for the input strikes, per expiry.
-            * ``fit_errs``: list of fitting errors for the input strikes, per expiry, in price, where the error is defined as the distance to the bid/ask spread in units of half-spread, i.e. ``max( 0, fit - ask ) + max( 0, bid - fit) / max( 0.5*(ask-bid), min_half_spread )``.
+            * ``fit_errs``: list of fitting errors for the input strikes, per expiry: the distance outside bid/ask in half spreads, ``( max( 0, fit - ask ) + max( 0, bid - fit ) ) / max( 0.5*(ask-bid), min_half_spread )``. For array input the field is ``fit_err``.
             * ``fit_vols``: list of fitted vols for the input strikes, per expiry, if ``and_vols`` is ``True``.
-            * ``pcnt_fit``: the percentage of strikes for which the fit is outside the bid/ask spread, i.e. ``sum( fit_errs > 0 ) / len(fit_errs)``.
-            * ``median_fit_err``: the median fitting error among strikes for which the fit is outside the bid/ask spread, i.e. ``median( fit_errs[fit_errs>0.] )``.
-            * ``mean_fit_err``: the mean fitting error among strikes for which the fit is outside the bid/ask spread, i.e. ``mean( fit_errs[fit_errs>0.] )``.
+            * ``pcnt_fit``: despite its name, the fraction (between 0 and 1) of strikes whose fit is outside the actual bid/ask spread, ``sum( fit_errs > 0 ) / len(fit_errs)``.
+            * ``median_err``: the median fitting error among strikes whose fit is outside the bid/ask spread; zero if there are none.
+            * ``mean_err``: the mean fitting error among strikes whose fit is outside the bid/ask spread; zero if there are none.
         """
         return _compute_market_fit( pricer=self, min_half_spread=self.min_half_spread, expiries=expiries, strikes=strikes, bids=bids, asks=asks, masks=masks, and_vols=and_vols )
     
@@ -240,9 +240,9 @@ class SanosPricer:
 
         Parameters
         ----------
-        min_dlv : float, default 0.01
+        min_dlv : float, default 0.
             Minimum discrete local volatility. If the computed DLV is below this threshold, it will be set to this value. Must be positive and less than ``max_dlv``.
-        max_dlv : float, default 0.5
+        max_dlv : float | None, default None
             Maximum discrete local volatility. If the computed DLV is above this threshold, it will be set to this value. Must be positive and greater than ``min_dlv``.
         on_all_strikes : bool, default False
             If True, the function will return DLV^2 values for all strikes in ``strikes``, not just ``xstrikes[:,1:-1]``. The DLVs at the boundaries will be set to zero.
@@ -419,7 +419,7 @@ class SanosLPSolver:
     def __post_init__(self) -> None:
         verify_inp(
             self.algorithm in {"simplex", "ipm", "clarabel"},
-            lambda: f"Unsupported HiGHS algorithm {self.algorithm!r}",
+            lambda: f"Unsupported solver algorithm {self.algorithm!r}",
         )
 
     def __call__(self,
@@ -776,11 +776,11 @@ def _compute_market_fit( pricer : callable, min_half_spread : float,
     Returns
     -------
     Errors : :class:`PrettyObject`
-        A dictionary-lik object with the following fields:
+        A dictionary-like object with the following fields:
         * ``fits``: list of fitted prices for the input strikes, per expiry.
-        * ``fit_errs``: list of fitting errors for the input strikes, per expiry, in price, where the error is defined as the distance to the bid/ask spread in units of half-spread, i.e. ``max( 0, fit - ask ) + max( 0, bid - fit) / max( 0.5*(ask-bid), min_half_spread )``.
+        * ``fit_errs``: list of fitting errors for the input strikes, per expiry: the distance outside bid/ask in half spreads, ``( max( 0, fit - ask ) + max( 0, bid - fit ) ) / max( 0.5*(ask-bid), min_half_spread )``. For array input the field is ``fit_err``.
         * ``fit_vols``: list of fitted vols for the input strikes, per expiry, if ``and_vols`` is ``True``.
-        * ``pcnt_fit``: the percentage of strikes for which the fit is outside the bid/ask spread, i.e. ``sum( fit_errs > 0 ) / len(fit_errs)``.
+        * ``pcnt_fit``: despite its name, the fraction (between 0 and 1) of strikes whose fit is outside the actual bid/ask spread, ``sum( fit_errs > 0 ) / len(fit_errs)``.
         * ``median_err``: the median fitting error among strikes for which the fit is outside the bid/ask spread, i.e. ``median( fit_errs[fit_errs>0.] )``.
         * ``mean_err``: the mean fitting error among strikes for which the fit is outside the bid/ask spread, i.e. ``mean( fit_errs[fit_errs>0.] )``.
         * ``median_total_err``: the median fitting error among all strikes, i.e. ``median( fit_errs )``.

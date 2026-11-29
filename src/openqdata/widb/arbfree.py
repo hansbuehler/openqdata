@@ -217,26 +217,27 @@ def mk_arb_free_day(
 
     The returned DataFrame keeps the full input-strike rows for retained expiries
     and adds mask/fitted-price/Greek columns aligned to those input strikes.
-    Expiries and strikes dropped by MkArbFree are removed from the returned frame.
+    Expiries dropped by MkArbFree are removed from the returned frame; masked strikes of retained expiries are kept
+    and marked by ``mask_arb_free``.
     The underlying mechanism is described in detail in :class:`MkArbFree`.
 
     The schema of the data frame returned depend on the settings in ``mk_arb_free.no_arb_mode``.
     
-    * ``expriy``: the dataframe has schema :data:`SCHEMA_ARB_FREE_DAY_EXPIRY`. which includes all columns :data:`SCHEMA_ENRICHED_DAY` plus the following additional columns:
+    * ``expiry``: the dataframe has schema :data:`SCHEMA_ARB_FREE_DAY_EXPIRY`. which includes all columns :data:`SCHEMA_ENRICHED_DAY` plus the following additional columns:
 
-      - ``mask_arb_free``: boolean mask indicating which strikes were retained as arbitrage-free (True) vs dropped (False).
+      - ``mask_arb_free``: boolean mask indicating which strikes are active in the fit (True) or were masked (False).
       - ``pure_fit1_price``: fitted arbitrage-free price within bid/ask where ``mask_arb_free`` is True.
       - ``pure_fit1_delta``, ``pure_fit1_gamma``, ``pure_fit1_vega``, ``pure_fit1_theta``, ``pure_fit1_dk``: Greeks corresponding to ``pure_fit1_price``.
     
     * ``surface``: the dataframe has schema :data:`SCHEMA_ARB_FREE_DAY_SURFACE`, which includes all columns from ``SCHEMA_ARB_FREE_DAY_EXPIRY`` plus:
       
-      - ``pure_fitX_price``: surface arbitrage-free closest price to ``fit1`` prices. Up to machine precision, existence of a ``fitX`` within bid/ask is equivalent to the market being free of arbitrage.
+      - ``pure_fitX_price``: price of the arbitrage-free surface. For the linear surface, existence of a ``fitX`` within bid/ask is, up to machine precision, equivalent to the market being free of arbitrage.
       - ``pure_fitX_delta``, ``pure_fitX_gamma``, ``pure_fitX_vega``, ``pure_fitX_theta``, ``pure_fitX_dk``: Greeks corresponding to ``pure_fitX_price``.
     
     Returns
     -------
-    Result: :class:`pandas.DataFrame`|None
-        This function may return None if ``raise_if_bad_day`` is False and the day is deemed bad as defined by :data:`bad.BAD.DAYS_ALL`.
+    Result: :class:`pandas.DataFrame`
+        The frame is empty if ``raise_if_bad_day`` is False and the day is listed in :data:`bad.BAD`.
     """
     if not enriched_data is None:
         verify_inp( isinstance(enriched_data, pd.DataFrame), f"{ticker} {d}: expected 'enriched_data' to be a pandas DataFrame or None, got {type(enriched_data)}.")
@@ -402,7 +403,7 @@ def timing_table(passes: list[dict]) -> str:
 @click.argument("tickers", nargs=-1, required=True)
 @click.option("--period",nargs=2, type=click.DateTime(formats=["%Y-%m-%d"]), default=_cli_defaults.period, metavar="START END", help="Period YYYY-MM-DD YYYY-MM-DD")
 @click.option('--population', 'populations', type=click.Choice(["all", "flt"]), multiple=True, default=("all",), show_default=True,
-              help="Option set to fit; repeat for several. 'all': the full cleaned book. 'flt': the reduced set (at most 1,000 options; much faster)")
+              help="Option set to fit; repeat for several. 'all': the full book. 'flt': the reduced set (at most 1,000 options; much faster)")
 @click.option('--smoothness', 'smoothnesses', type=float, multiple=True, default=(0.,), show_default=True,
               help="SANOS smoothness eta (e.g. 0.1, 0.25), 0 for the linear surface; repeat for several")
 @click.option('--timeout-seconds', 'timeouts', type=float, multiple=True, default=(MkArbFree.timeout_seconds,), show_default=True,

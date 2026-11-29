@@ -6,9 +6,9 @@ Key entry points:
 
 * :class:`WIDBClient`: main client for accessing cached raw WIDB data.
 * :func:`collect_raw_day`: basic filtering and cleaning of raw daily WIDB data.
-* :func:`enrich_day`: computation of synethetic forwards, implied vols, and greeks
-* :func:`mk_arb_free`: making sure that it is possible to fit an arb-free fit through bid/ask. Remove strikes and even expiries
-  whenever necessary.
+* :func:`enrich_day`: computation of implied forwards, implied vols, and greeks
+* :func:`mk_arb_free_day` and :func:`fit_sanos_day`: arbitrage-free fits, linear or SANOS, to the full book and to the reduced set.
+  Strikes, and whole expiries, which cannot be fitted within bid/ask are masked or dropped.
 """
 
 from openqdata import env, SubDir, Context, version#NOQA

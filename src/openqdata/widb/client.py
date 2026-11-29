@@ -93,7 +93,7 @@ class WRDSCredentials:
 
     @staticmethod
     def create() -> WRDSCredentials:
-        """ Returns :class:`dys.core.Environment.WRDSCredentials` with WIDB credentials read from ``WRDS_USERNAME`` """
+        """ Returns :class:`WRDSCredentials` with WIDB credentials read from ``WRDS_USERNAME`` """
         username = os.environ.get("WRDS_USERNAME", None)
         wrds_off = os.environ.get("WRDS_OFF", None) == "1"
 

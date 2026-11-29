@@ -27,7 +27,7 @@ upper_K = C_ask − P_bid + DF·K
 2. **Common window.** If all bands overlap, the forwards consistent with every strike form the window `[max lower_K, min upper_K]`. The estimate is clipped into it (`consistent_forward`). This is the weighted least-squares forward under the constraint that no strike is inconsistent.
 3. **No window.** If the bands do not all overlap, no forward reconciles every strike, and the weighted estimate is kept. Moving the forward to wherever most strikes agree was tested on every day and rejected: sparse long-dated wing quotes moved forwards by up to 2%.
 
-The reference call quote of a strike then has its midpoint halfway between the higher of the call bid and the parity-converted put bid and the lower of the two asks, and the smaller of the two spreads. These are `call_bid` and `call_ask`.
+The call quote of a strike, `call_bid` / `call_ask`, then has its midpoint halfway between the higher of the call bid and the parity-converted put bid and the lower of the two asks, and the smaller of the two spreads.
 
 ## How the discount factor is chosen
 
@@ -85,7 +85,7 @@ These are properties of the WRDS/OptionMetrics inputs that the pipeline corrects
 | **Placeholder forwards** | Some provider forwards equal `spot / 1,000,000`. | Replaced by the spot, with a warning. Forwards below half or above twice the spot, and duplicate expiry keys, are rejected. |
 | **Zero curve inconsistent with the quotes** | From 126 business days, 19% to 37% of expiries admit no common forward at the zero-curve discount factor. | The discount factor is moved the minimum distance; see above. |
 | **Spot is not synchronous with the option quotes** | For expiries one to five business days out, the discounted forward differs from `spot` by a median of 4 bp and by more than 10 bp on 13% of expiries. | None: fitting uses the forward. Do not combine `spot` with `fwd` to obtain a dividend yield or a carry. |
-| **Quotes no forward can reconcile** | After the corrections, 0.27% of quotes have a call and a parity-converted put that do not overlap. Between 25 and 125 business days these are 0.1% to 1.3% of quotes. | Kept. The reference call quote takes the midpoint between the two markets; the fit cannot be inside both. |
+| **Quotes no forward can reconcile** | After the corrections, 0.27% of quotes have a call and a parity-converted put that do not overlap. Between 25 and 125 business days these are 0.1% to 1.3% of quotes. | Kept. The call quote takes the midpoint between the two markets; the fit cannot be inside both. |
 | **Locked, crossed and missing quotes** | Rows with a missing bid or ask, or `bid >= ask`. | Removed before pairing. |
 | **Bad days, expiries and contracts** | Individual dates and option symbols with unusable data, and irregular expiry dates such as the 2025-01-09 market closure. | Dates and symbols are listed in `BAD` in [`bad.py`](../../src/openqdata/widb/bad.py), expiry dates in `IRREGULAR_EXPIRES` in [`day.py`](../../src/openqdata/widb/day.py). All are excluded. |
 

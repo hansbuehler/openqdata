@@ -1,3 +1,3 @@
 # openqdata.utils
 
-Shared numerical backbones, pandas/Polars schema helpers, CVXPY patches and data-frame test comparisons.
+Shared numerical backbones, pandas/Polars schema helpers and CVXPY patches.
