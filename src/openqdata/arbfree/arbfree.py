@@ -19,6 +19,10 @@ The surface fit minimizes, summed over expiries, ``(1-w) * sum_i e_i + w * z`` w
 ``e_i`` is the distance of quote ``i`` outside bid/ask and ``z`` the largest distance from the mid among the
 expiry's quotes, both divided by the half spread floored at ``min_half_spread``.
 
+Two internal margins, both fractions of the half spread, tighten the bid/ask: ``_eps_no_arb`` (0.01) is where the
+slack ``e_i`` starts counting, so that a fit which can be inside bid/ask is strictly inside; ``_eps_hard_fit`` (1e-5)
+is the margin of the hard per-expiry fit, which decides which strikes are masked, and only guards numerical precision.
+
 *Developer note:* a difficult day for testing, probably with wrong data, is ``SPX 2005-11-21``.
 """
 
