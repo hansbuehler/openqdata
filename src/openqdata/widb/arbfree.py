@@ -141,7 +141,9 @@ def fit_model(ticker: str, d: dt.date, data: pd.DataFrame, mk_arb_free: MkArbFre
       ``num_options``, ``num_input_expiries``, ``num_expiries``, ``dropped_expiry_ids``,
       ``num_outside`` and ``fraction_outside`` (outside bid/ask), ``mean_excess`` and ``median_excess``
       (conditional on being outside, in half-spreads), ``run_time_expiry`` and ``run_time_surface`` (seconds),
-      ``num_surface_fits`` (above 1 if the surface fit was reweighted; fits stored before this field existed lack it).
+      ``num_surface_fits`` (above 1 if the surface fit was reweighted), ``within_first_fit`` and ``within_kept_fit`` (share of the quotes of the
+      retained expiries within bid/ask after the first surface fit and in the fit kept; the gain of the reweighting is their difference).
+      Fits stored before these fields existed lack them.
 
     The fit fails with :class:`RuntimeError` if the fitter finds no point which satisfies its constraints within
     numerical tolerance, or if fewer than ``FAIL_MIN_WITHIN`` of the quotes end up within bid/ask.
@@ -159,6 +161,8 @@ def fit_model(ticker: str, d: dt.date, data: pd.DataFrame, mk_arb_free: MkArbFre
         run_time_expiry    = float(model.run_time_expiry or 0.),
         run_time_surface   = float(model.run_time_surface or 0.),
         num_surface_fits   = int(info.get("num_surface_fits", 0)),
+        within_first_fit   = float(info.get("within_first_fit", np.nan)),
+        within_kept_fit    = float(info.get("within_kept_fit", np.nan)),
     )
     if len(model.expiries) == 0:
         return dict(empty=True, stats=stats | dict(num_outside=0, fraction_outside=0., mean_excess=0., median_excess=0.))

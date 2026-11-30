@@ -336,7 +336,9 @@ def test_reweighting_repeats_the_surface_fit_and_keeps_the_best(monkeypatch, mid
     once = MkArbFree(**config)(expiries, strikes, *tight, verbose=Context.quiet)
     assert len(calls) == 1 and calls[0] is None and within(once) < 1.
     calls.clear()
-    again = MkArbFree(**config, reweight_max_iter=3, reweight_min_within=1.)(expiries, strikes, *tight, verbose=Context.quiet)
+    info = {}
+    again = MkArbFree(**config, reweight_max_iter=3, reweight_min_within=1.)(expiries, strikes, *tight, info=info, verbose=Context.quiet)
+    assert info["num_surface_fits"] == len(calls) and info["within_kept_fit"] >= info["within_first_fit"] > 0.
     assert 2 <= len(calls) <= 3 and calls[0] is None
     weights = np.concatenate(calls[1])
     assert np.mean(weights) == pytest.approx(1.) and weights.min() > 0. and weights.max() > weights.min()

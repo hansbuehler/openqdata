@@ -563,7 +563,8 @@ class MkArbFree:
             If left to ``None``, the function will compute an approximate mid-atm volatility from the provided bid and ask prices per expiry.
         info : dict | None, default ``None``
             If a dictionary is given, the fitter reports in it how the fit went: ``num_surface_fits`` is the number of surface fits made,
-            which is above 1 if the fit was reweighted and 0 if there is no surface fit.
+            which is above 1 if the fit was reweighted and 0 if there is no surface fit. ``within_first_fit`` and ``within_kept_fit`` are the
+            shares of quotes within bid/ask after the first surface fit and in the fit kept, over all quotes of the retained expiries.
         message_context : str | callable[[], str] | None, default None
             Optional context to prepend to error and warning messages.
             This can be a string or a callable which returns a string, e.g. a lambda which returns a string with dynamic information such as the current expiry being processed. If None, no context is prepended.
@@ -884,10 +885,10 @@ class MkArbFree:
         # highest share within bid/ask is kept.
         surface = fit_surface( None )
         num_surface_fits = 1
+        within   = lambda exc : float( np.mean( np.concatenate(exc) <= 0. ) )
+        excess_k = excess( surface.fits )
+        first    = best = within_k = within( excess_k )
         if self.reweight_max_iter > 1:
-            excess_k = excess( surface.fits )
-            within   = lambda exc : float( np.mean( np.concatenate(exc) <= 0. ) )
-            best     = within_k = within( excess_k )
             for k in range( 1, self.reweight_max_iter ):
                 if within_k >= self.reweight_min_within:
                     break
@@ -905,6 +906,8 @@ class MkArbFree:
 
         if info is not None:
             info["num_surface_fits"] = num_surface_fits
+            info["within_first_fit"] = first
+            info["within_kept_fit"]  = best
         r.fitsX      = surface.fits
         r.mdensities = surface.xdensities
         r.run_time_surface = tme.seconds

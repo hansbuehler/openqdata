@@ -798,6 +798,7 @@ def test_fitted_model_reproduces_rows_and_reports_statistics(market_day) -> None
     assert not fitted["empty"]
     assert stats["num_options"] == len(enriched) and stats["num_input_expiries"] == enriched.expiry_id.nunique()
     assert stats["num_surface_fits"] == 1                  # one surface fit: no reweighting in this configuration
+    assert stats["within_first_fit"] == stats["within_kept_fit"] and 0. < stats["within_first_fit"] <= 1.
     assert stats["num_expiries"] == len(model.expiries) == stats["num_input_expiries"] - len(stats["dropped_expiry_ids"])
     # statistics are those of the model on every input quote
     groups = [g.sort_values("pure_strike") for _, g in enriched.groupby("expiry_id")]
@@ -905,6 +906,7 @@ def test_fit_statistics_evaluates_cached_daily_fits_on_both_option_sets(monkeypa
     assert np.isnan(frame.within_all_percent.iloc[2]) and np.isnan(frame.within_flt_percent.iloc[2])
     assert frame.fit_seconds.tolist()[:2] == [2., 4.] and frame.num_dropped_expiries.tolist() == [1, 1, 3]
     assert frame.num_surface_fits.tolist() == [1, 3, 1]
+    assert frame.within_first_fit_percent.isna().all()     # not recorded in these stored statistics
     summary = fitstats.summarize(frame)
     assert summary == dict(dates=3, dates_without_fit=1, mean_within_all_percent=pytest.approx(80.), mean_within_flt_percent=pytest.approx(90.),
                            mean_excess=pytest.approx(.6), median_of_median_excess=pytest.approx(.4), median_fit_seconds=3., median_options=100.,

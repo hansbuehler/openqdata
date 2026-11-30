@@ -38,7 +38,7 @@ SETS = {"all": "full book", "flt": "reduced set"}
 
 #: Columns of :func:`fit_statistics`.
 COLUMNS = ["num_options", "num_input_expiries", "num_expiries", "num_dropped_expiries",
-           "within_all_percent", "within_flt_percent", "mean_excess", "median_excess", "fit_seconds", "num_surface_fits"]
+           "within_all_percent", "within_flt_percent", "mean_excess", "median_excess", "fit_seconds", "num_surface_fits", "within_first_fit_percent"]
 
 
 def _within_percent(model: ArbFreePricer, ticker: str, d: dt.date, rows: pd.DataFrame | None) -> float:
@@ -84,6 +84,7 @@ def fit_statistics_day(ticker: str, d: dt.date, *,
         median_excess=np.nan if empty else float(stats["median_excess"]),
         fit_seconds=np.nan if empty else float(stats["run_time_expiry"]) + float(stats["run_time_surface"]),
         num_surface_fits=int(stats.get("num_surface_fits", 1)),         # fits stored before the field existed count as a single fit
+        within_first_fit_percent=100. * float(stats.get("within_first_fit", np.nan)),
     )
 
 
@@ -109,6 +110,8 @@ def fit_statistics(ticker: str, date_range: DateRange, *,
       which are outside (zero if there are none).
     * ``fit_seconds``: solver time of the per-expiry and surface fits.
     * ``num_surface_fits``: number of surface fits; above 1 if the fit was reweighted to raise the share within bid/ask.
+    * ``within_first_fit_percent``: percentage of the quotes of the retained expiries within bid/ask after the first surface fit, so
+      before any reweighting (NaN for fits stored before it was recorded).
 
     Days without any fitted expiry have ``num_expiries == 0`` and NaN statistics. A day without a cached
     fit raises :class:`LookupError` unless ``skip_missing`` is set, in which case it is left out.
