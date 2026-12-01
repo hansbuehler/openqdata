@@ -25,50 +25,36 @@ Daily values are averaged with each day counting once, whatever its size.
 
 ## Results for SPX
 
-> **Status, December 2026.** The tables and figures below come from fits made before the correction of the fit objective and before the [per-smoothness settings](pipeline.md#default-settings-per-smoothness) of `fit_config` existed. Those fits have been deleted, and a full refit is running. Do not cite these numbers; the command below reproduces the new ones.
+> **Status, 1 December 2026.** Full book, linear and smoothness 0.1: final, from the refit with the corrected objective and the [settings per smoothness](pipeline.md#default-settings-per-smoothness). Smoothness 0.25 is being refitted, and the reduced set has not been refitted yet; their results follow.
 
-### Measured on the full book
+All 5,193 days from 2005-01-03 to 2025-08-29 have a fit at both levels; no day failed.
 
-| Smoothness | Model fitted to the full book | Model fitted to the reduced set |
-|---:|---:|---:|
-| 0 | 97.74% | 61.78% |
-| 0.1 | 97.72% | 67.39% |
-| 0.25 | 94.11% | 65.69% |
+### Within bid/ask
 
-Mean daily share of the full book's quotes within bid/ask. A model fitted to the reduced set has not seen most of these quotes, so its figures here measure extrapolation, not fit.
+| Smoothness | Measured on the full book | Measured on the reduced set | Days under 90% (full book) | Worst day |
+|---:|---:|---:|---:|---|
+| 0 (linear) | 97.74% | 98.95% | 2 | 2006-01-31, 86.8% |
+| 0.1 | 98.46% | 99.66% | 4 | 2020-03-16, 79.4% |
 
-### Measured on the reduced set
-
-| Smoothness | Model fitted to the full book | Model fitted to the reduced set |
-|---:|---:|---:|
-| 0 | 98.97% | 99.40% |
-| 0.1 | 98.99% | 99.10% |
-| 0.25 | 93.67% | 95.05% |
-
-Mean daily share of the reduced set's quotes within bid/ask. On the same quotes, fitting only the reduced set gains 0.1 to 1.4 points over the full-book model.
+Mean daily share of quotes within bid/ask, for the models fitted to the full book. The reduced-set column measures the same models on the reduced set's quotes.
 
 ### Each fit on the quotes it was fitted to
 
-| Fitted to | Smoothness | Days | Without fit | Mean excess (half-spreads) | Median of daily median excess | Median fit time (s) | Median options |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| full book | 0 | 5,193 | 0 | 0.408 | 0.144 | 1.47 | 1,473 |
-| full book | 0.1 | 5,193 | 0 | 0.202 | 0.115 | 22.04 | 1,473 |
-| full book | 0.25 | 5,193 | 0 | 0.571 | 0.207 | 10.68 | 1,473 |
-| reduced set | 0 | 5,193 | 0 | 0.370 | 0.049 | 0.29 | 568 |
-| reduced set | 0.1 | 5,193 | 0 | 0.336 | 0.116 | 0.82 | 568 |
-| reduced set | 0.25 | 5,193 | 0 | 0.763 | 0.355 | 0.87 | 568 |
+| Smoothness | Days | Reweighted | Mean excess (half-spreads) | Median of daily median excess | Median fit time (s) | Total fit time | Median options |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0 (linear) | 5,193 | 0 | 0.384 | 0.132 | 1.3 | 12 h | 1,473 |
+| 0.1 | 5,193 | 5 | 0.189 | 0.107 | 26.1 | 440 h | 1,473 |
+
+- **Linear.** The share within bid/ask is the same as with the previous objective (97.74%). The shortfall from 100% is mostly the strikes masked in the per-expiry stage, not the surface fit. The two days under 90% are 2006-01-31 (114 quotes) and 2015-11-27.
+- **0.1.** On the 2,389 days since 2016-02-29 that can be compared with the previous fits, the share within bid/ask rose from 98.30% to 98.55%, and only one day lost more than a point (2020-03-17, 91.8% against 93.4%).
+- **Reweighting at 0.1** ran on five days: 2006-01-31, 2018-02-05, and 12, 13 and 16 March 2020. On the March 2020 days it raised the share within bid/ask by 3.4 to 4.2 points over the previous fits, to 79–88%. At this smoothness the surface cannot follow the steep upside skew of those days; the linear surface fits 99.9% of the same quotes.
+- **Fit time** at 0.1 rises with the size of the book: seconds before 2015, 25 to 45 minutes per day in 2024–2025. Most of the refit ran while other jobs shared the machine, so the times are on the high side.
 
 ### Time series
 
-Each column is one smoothness. The first two rows show the same model measured on the full book and on the reduced set; the remaining rows refer to the quotes the model was fitted to.
-
-**Models fitted to the full book**
+Each column is one smoothness. The first two rows show the same model measured on the full book and on the reduced set; the remaining rows refer to the full book. Days whose fit was reweighted are marked in orange.
 
 ![Daily fits to the full book](../figures/spx-fit-statistics-all.png)
-
-**Models fitted to the reduced set**
-
-![Daily fits to the reduced set](../figures/spx-fit-statistics-flt.png)
 
 ## Reproducing the results
 
