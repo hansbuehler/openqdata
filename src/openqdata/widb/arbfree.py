@@ -11,7 +11,7 @@ Example
     >>> import datetime as dt
     >>> from openqdata.widb.arbfree import fit_config, mk_arb_free_day
     >>>
-    >>> rows = mk_arb_free_day("SPX", dt.date(2023, 1, 17), mk_arb_free=fit_config(0.1))
+    >>> rows = mk_arb_free_day("SPX", dt.date(2023, 1, 17), mk_arb_free=fit_config(0.1), override_cache_mode="cacheonly")
     >>> print(rows[["pure_strike", "mask_arb_free", "pure_fit1_price", "pure_fitX_price"]])
 
 The batch command fits every business day of a period::
@@ -195,7 +195,7 @@ def arb_free_model_day(
     *,
     raw_day_filter: RawDayFilter = RawDayFilter(),
     expiry_filter: ExpiryFilter = ExpiryFilter(),
-    mk_arb_free: MkArbFree = MkArbFree(),
+    mk_arb_free: MkArbFree = fit_config(),
     override_cache_mode: CacheMode | None = None,
     raise_if_bad_day: bool = True,
     verbose: Context = Context.all,
@@ -235,7 +235,7 @@ def mk_arb_free_day(
     *,
     raw_day_filter: RawDayFilter = RawDayFilter(),
     expiry_filter: ExpiryFilter = ExpiryFilter(),
-    mk_arb_free: MkArbFree|None = MkArbFree(),
+    mk_arb_free: MkArbFree|None = fit_config(),
     override_cache_mode: CacheMode | None = None,
     raise_if_bad_day: bool = True,
     verbose: Context = Context.all,

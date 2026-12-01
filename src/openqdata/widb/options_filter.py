@@ -25,6 +25,7 @@ from openqdata.widb.arbfree import (
     SCHEMA_ARB_FREE_DAY_EXPIRY,
     SCHEMA_ARB_FREE_DAY_SURFACE,
     MkArbFree,
+    fit_config,
     mk_arb_free_day,
 )
 from openqdata.widb.day import (
@@ -245,7 +246,7 @@ def filter_options_day(
     *,
     raw_day_filter: RawDayFilter = RawDayFilter(),
     expiry_filter: ExpiryFilter = ExpiryFilter(),
-    mk_arb_free: MkArbFree = MkArbFree(),
+    mk_arb_free: MkArbFree = fit_config(),
     options_filter : OptionsFilter = OptionsFilter(),
     # operational
     raise_if_bad_day: bool = True,
@@ -308,7 +309,7 @@ def _filter_options_day_num_options( *,
     d: dt.date,
     raw_day_filter: RawDayFilter = RawDayFilter(),
     expiry_filter: ExpiryFilter = ExpiryFilter(),
-    mk_arb_free: MkArbFree = MkArbFree(),
+    mk_arb_free: MkArbFree = fit_config(),
     options_filter : OptionsFilter = OptionsFilter(),
     # operational
     raise_if_bad_day: bool = True,

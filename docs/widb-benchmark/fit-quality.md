@@ -6,10 +6,10 @@ The [WIDB benchmark data](pipeline.md) pair cleaned option quotes with an arbitr
 
 A model is fitted to one of two sets of a day's options:
 
-The code calls the set a model is fitted to its `population`.
-
 - **Full book (`all`):** every paired quote that passes the cleaning. This is the reference set.
 - **Reduced set (`flt`):** a selection of at most 1,000 liquid, near-the-money options from the full book. It exists only to make fitting fast.
+
+The code calls the set a model is fitted to its `population`.
 
 The share of quotes within bid/ask depends on the quotes it is measured on, so a figure for a model fitted to one set cannot be compared with a figure for a model fitted to the other. Each model is therefore evaluated on both sets, and the results are reported **per set**. Compare numbers within a table, not across the two tables.
 
@@ -25,7 +25,7 @@ Daily values are averaged with each day counting once, whatever its size.
 
 ## Results for SPX
 
-> These tables and figures were produced with fitter data version 0.52, before the correction of the fit objective (version 0.58). They are being regenerated.
+> **Status, December 2026.** The tables and figures below come from fits made before the correction of the fit objective and before the [per-smoothness settings](pipeline.md#default-settings-per-smoothness) of `fit_config` existed. Those fits have been deleted, and a full refit is running. Do not cite these numbers; the command below reproduces the new ones.
 
 ### Measured on the full book
 
@@ -75,10 +75,12 @@ Each column is one smoothness. The first two rows show the same model measured o
 The batch command stores each day's model and statistics. `openqdata.widb.fitstats` reads them back, evaluates every model on both sets, and writes the tables, one CSV of daily statistics per configuration and the two figures:
 
 ```sh
-python -m openqdata.widb.fitstats SPX --period 2005-01-03 2025-08-29 --out docs/figures --workers 12
+python -m openqdata.widb.fitstats SPX --period 2005-01-03 2025-08-29 --out /path/outside/git --workers 12
 ```
 
-Nothing is fitted by this command. A day without a cached fit is an error unless `--skip-missing` is given, so the tables always state how many days they cover.
+Nothing is fitted by this command. A day without a cached fit is an error unless `--skip-missing` is given, so the tables always state how many days they cover. `--population` and `--smoothness` restrict it to some configurations. Only the two figures are kept in Git, in `docs/figures`; the tables are copied into this page by hand.
+
+In the tables, "Without fit" counts days with a stored fit in which no expiry could be fitted, and "Reweighted" the days whose fit was [reweighted](../arbfree.md#reweighting).
 
 For one day in Python:
 

@@ -9,7 +9,12 @@ Cached functions in openqdata use `cdxcore`'s `SubDir.cache`. Each cache entry i
 
 Operational arguments, such as worker pools, verbosity and timeouts, do not affect the key.
 
-Every cached function and configuration also carries a `@version`. Changing that version, or the version of anything it declares as a dependency, makes the existing entries stale. They are then recomputed instead of being loaded silently.
+Every cached function and configuration also carries a `@version`. Changing that version, or the version of anything it declares as a dependency, makes the existing entries stale. What happens then depends on the cache mode:
+
+- In mode `on` (the default) a read **deletes the stale entry and recomputes it**, which can mean downloading from the provider or refitting for an hour.
+- In mode `cacheonly` the read raises instead.
+
+So analysis of existing data should read with `cacheonly`, and a version change to the WIDB fitter (`MkArbFree`) or the day pipeline invalidates days of refitting; it is decided deliberately, not as a side effect.
 
 Pass `override_cache_mode=...` to a cached function, or set `cache_mode`/`OQ_DATA_CACHE_MODE` globally:
 

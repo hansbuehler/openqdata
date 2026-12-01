@@ -72,7 +72,23 @@ The native-coordinate fitted call price is `df*fwd*pure_fitX_price`; the fitted 
 
 Generic `filter_options_day` output can additionally apply `OptionsFilter(normalize=True)`. That removes `spot`, adds the original close as `spot_ref` and the return `spot_ret = spot/spot_prev - 1`, and divides `spot_prev`, `strike`, `fwd`, `call_bid`, `call_ask` and all four `mkt_*` quote columns by the current spot. `fwd_ref` remains in its original units. All `pure_*` fields remain unchanged. `fit_sanos_day` selects with `normalize=False`, retaining native price units; do not confuse spot-normalized time-series output with these fitted caches. See [the reduced set](pipeline.md#4-the-reduced-set-optionsfilter).
 
-Packed time series add `is_valid` to distinguish real rows from padded slots. It is a packing mask, separate from `mask_arb_free`. Per-day fit statistics (coverage, excess, run times, dropped expiries) are cached with the model; see [the batch command](pipeline.md#batch-command).
+Packed time series add `is_valid` to distinguish real rows from padded slots. It is a packing mask, separate from `mask_arb_free`. Per-day fit statistics are cached with the model; see [fit statistics](#fit-statistics).
+
+### Fit statistics
+
+Each stored day fit carries a dictionary `stats`, read with `arb_free_model_day(...)["stats"]` (full book) or `fit_sanos_model_day(...)["stats"]` (reduced set). Statistics are computed on every input quote of the fitted set, masked strikes included.
+
+| Entry | Meaning |
+|---|---|
+| `num_options` | Paired quotes fitted. |
+| `num_input_expiries`, `num_expiries`, `dropped_expiry_ids` | Expiries offered, fitted, and the ids of those dropped. |
+| `num_outside`, `fraction_outside` | Quotes whose fitted call lies outside `call_bid` / `call_ask`, as a count and a fraction. The share within bid/ask is `1 - fraction_outside`. |
+| `mean_excess`, `median_excess` | Distance outside bid/ask in half-spreads, over the quotes outside; zero if there are none. |
+| `run_time_expiry`, `run_time_surface` | Solver time of the per-expiry and surface fits, in seconds. |
+| `num_surface_fits` | Number of surface fits; above 1 if the fit was [reweighted](../arbfree.md#reweighting). |
+| `within_first_fit`, `within_kept_fit` | Share within bid/ask after the first surface fit and in the fit kept, over the quotes of the retained expiries. Their difference is the gain from reweighting. |
+
+Fits stored before `num_surface_fits`, `within_first_fit` and `within_kept_fit` were added do not have them.
 
 ### Saved model parameters
 

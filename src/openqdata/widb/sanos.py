@@ -13,6 +13,7 @@ from openqdata import env
 from openqdata.arbfree.arbfree import MkArbFree
 from openqdata.widb.arbfree import (
     arb_free_model_day,
+    fit_config,
     fit_model,
     fitted_rows,
     mk_arb_free_day,
@@ -30,10 +31,10 @@ def _uid(kind):
 
 
 def _selected(ticker, d, sanos, raw_day_filter, expiry_filter, options_filter, raise_if_bad_day, override_cache_mode, verbose):
-    """The reduced set: the linearly fitted full book, filtered by ``options_filter``."""
+    """The reduced set: the benchmark linear fit of the full book (:func:`fit_config`), filtered by ``options_filter``."""
     verify_inp(not options_filter.normalize, lambda: "Fits to the reduced set require native coordinates: use OptionsFilter(normalize=False)")
     return filter_options_day(ticker, d, raw_day_filter=raw_day_filter,
-                              expiry_filter=expiry_filter, mk_arb_free=sanos.to_linear(),
+                              expiry_filter=expiry_filter, mk_arb_free=fit_config(timeout_seconds=sanos.timeout_seconds),
                               options_filter=options_filter, raise_if_bad_day=raise_if_bad_day,
                               override_cache_mode=override_cache_mode, verbose=verbose)
 

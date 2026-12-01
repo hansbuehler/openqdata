@@ -17,14 +17,14 @@ python -m pip install -e '.[test]'
 
 ## Storage locations
 
-openqdata stores data in two locations, and you must configure them before importing `openqdata`:
+openqdata stores data in two locations. They are read once, when `openqdata` is first imported, so set them before the import:
 
 - **`raw`** holds provider observations exactly as downloaded.
 - **`processed`** holds derived, reusable data products.
 
 There are no separate locations for training, experiments or temporary files. Massive's optional session cache lives inside `processed`.
 
-Environment variables take precedence over a TOML file. `OQ_DATA_CONFIG` names a config file that must exist. Without it, the first file found is used: `./openqdata.toml`, `$XDG_CONFIG_HOME/openqdata/config.toml` (where `XDG_CONFIG_HOME` defaults to `~/.config`), then `~/.openqdata.toml`. Relative paths in a TOML file resolve against that file's directory. See `openqdata.example.toml`.
+Environment variables take precedence over a TOML file. `OQ_DATA_CONFIG` names a config file that must exist. Without it, the first file found is used: `./openqdata.toml`, `$XDG_CONFIG_HOME/openqdata/config.toml` (where `XDG_CONFIG_HOME` defaults to `~/.config`), then `~/.openqdata.toml`. Relative paths in a TOML file resolve against that file's directory. A clone has an example in `openqdata.example.toml`.
 
 ```toml
 [data]
@@ -60,3 +60,20 @@ Credentials keep their providers' own names. Never commit them.
 | Yahoo Finance | `YFClient` | none | |
 | FRED | `FREDClient` | `FRED_API_KEY` | [FRED API keys](https://fred.stlouisfed.org/docs/api/api_key.html) |
 | Cboe VIX | `CboeClient` | none | |
+
+## Reading existing data
+
+To analyse data that are already fitted, set `cache_mode = "cacheonly"` in the TOML file or `OQ_DATA_CACHE_MODE=cacheonly`. Every read then either finds its entry or raises; nothing is downloaded or recomputed by accident.
+
+The WIDB fits are read with the configuration from `fit_config(smoothness)`:
+
+```python
+from datetime import date
+from openqdata.arbfree.arbfree import ArbFreePricer
+from openqdata.widb.arbfree import arb_free_model_day, fit_config
+
+fitted = arb_free_model_day("SPX", date(2025, 8, 28), mk_arb_free=fit_config(0.1), override_cache_mode="cacheonly")
+model = ArbFreePricer.from_dict(fitted["model"])
+```
+
+Next: [the WIDB benchmark data](widb-benchmark/pipeline.md), then the [field reference](widb-benchmark/fields.md).

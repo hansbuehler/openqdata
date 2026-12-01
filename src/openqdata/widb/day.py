@@ -29,13 +29,13 @@ Usage Example
     >>> # Define date and filters
     >>> d = to_date("2022-01-03")
     >>> ticker = "SPX"
-    >>> raw_filter = RawDayFilter(min_bid=0.015)
-    >>> enriched_filter = ExpiryFilter(num_min_both_traded=5)
+    >>> raw_filter = RawDayFilter()        # the benchmark filters; other settings are other cache entries
+    >>> enriched_filter = ExpiryFilter()
     >>>
-    >>> # Collect and enrich data
-    >>> raw_data = collect_raw_day(ticker, d, raw_filter, verbose=Context())
-    >>> enriched_data = enrich_day(ticker, d, raw_data, raw_day_filter=raw_filter, 
-    ...                             expiry_filter=enriched_filter, verbose=Context())
+    >>> # Read cached days; drop override_cache_mode to download and compute missing ones
+    >>> raw_data = collect_raw_day(ticker, d, raw_filter, override_cache_mode="cacheonly", verbose=Context())
+    >>> enriched_data = enrich_day(ticker, d, raw_data, raw_day_filter=raw_filter,
+    ...                             expiry_filter=enriched_filter, override_cache_mode="cacheonly", verbose=Context())
     >>>
     >>> # Access results
     >>> print(enriched_data[['strike', 'fwd', 'ask_vol', 'bid_vol', 'pure_ask_delta']].head())

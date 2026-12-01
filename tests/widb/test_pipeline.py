@@ -333,15 +333,15 @@ def test_discount_factors_interpolate_rates_in_calendar_days(provider_inputs, mo
 
 
 def test_expiry_filter_removal_preserves_existing_cache_ids() -> None:
-    # The default IDs. The fit IDs include the fit method and the reweighting of MkArbFree.
+    # The default IDs. The default fit is the benchmark linear fit, fit_config(); its ID includes the method and the reweighting.
     config = ExpiryFilter()
     raw = RawDayFilter()
     definition = TimeSeriesDefinition()
     assert not hasattr(config, "normalize")
     expected = "enrich/nat,eth=10,bth=4,mps=1e-06,miv=0.01,xiv c0d81d91/SPX/2005-11-21"
     assert day._uid("SPX", DAY, raw, config) == expected
-    assert arbfree._uid("SPX", DAY, raw, config, definition.mk_arb_free) == "arbfree/nat,eth=10,bth=4,mps=1e-06,miv=0.01,xiv 42b09617/SPX/2005-11-21"
-    assert timeseries.build_time_series_uid("SPX", DateRange(DAY, DAY), None, None, definition) == "bid=0.011,nat,eth=10,bth=4,mps=1e-06,mi 30f7bf4e/SPX/2005-11-21_2005-11-21x/incl_all,excl_none 95d383fa"
+    assert arbfree._uid("SPX", DAY, raw, config, definition.mk_arb_free) == "arbfree/nat,eth=10,bth=4,mps=1e-06,miv=0.01,xiv f68bd731/SPX/2005-11-21"
+    assert timeseries.build_time_series_uid("SPX", DateRange(DAY, DAY), None, None, definition) == "bid=0.011,nat,eth=10,bth=4,mps=1e-06,mi dca72d54/SPX/2005-11-21_2005-11-21x/incl_all,excl_none 95d383fa"
     for name, value in dict(num_min_either_traded=11, num_min_both_traded=5,
                             min_pure_spread=2e-6, min_implied_vol=.02, max_implied_vol=4.).items():
         assert day._uid("SPX", DAY, raw, replace(config, **{name: value})) != expected

@@ -51,7 +51,7 @@ def _within_percent(model: ArbFreePricer, ticker: str, d: dt.date, rows: pd.Data
 
 def fit_statistics_day(ticker: str, d: dt.date, *,
                        population: str = "all",
-                       mk_arb_free: MkArbFree = MkArbFree(),
+                       mk_arb_free: MkArbFree = fit_config(),
                        raw_day_filter: RawDayFilter = RawDayFilter(),
                        expiry_filter: ExpiryFilter = ExpiryFilter(),
                        options_filter: OptionsFilter = OptionsFilter(normalize=False)) -> dict:
@@ -70,7 +70,7 @@ def fit_statistics_day(ticker: str, d: dt.date, *,
     if not empty:
         model = ArbFreePricer.from_dict(fitted["model"])
         quotes = dict(all=enrich_day(ticker, d, **kwargs),
-                      flt=filter_options_day(ticker, d, mk_arb_free=mk_arb_free.to_linear(), options_filter=options_filter,
+                      flt=filter_options_day(ticker, d, mk_arb_free=fit_config(), options_filter=options_filter,
                                              verbose=Context.quiet, **kwargs))
         within = {name: _within_percent(model, ticker, d, rows) for name, rows in quotes.items()}
     return dict(
@@ -90,7 +90,7 @@ def fit_statistics_day(ticker: str, d: dt.date, *,
 
 def fit_statistics(ticker: str, date_range: DateRange, *,
                    population: str = "all",
-                   mk_arb_free: MkArbFree = MkArbFree(),
+                   mk_arb_free: MkArbFree = fit_config(),
                    raw_day_filter: RawDayFilter = RawDayFilter(),
                    expiry_filter: ExpiryFilter = ExpiryFilter(),
                    options_filter: OptionsFilter = OptionsFilter(normalize=False),
@@ -251,15 +251,16 @@ from openqdata.widb import _cli_defaults
 @click.option("--period", nargs=2, type=click.DateTime(formats=["%Y-%m-%d"]), default=_cli_defaults.period, metavar="START END", help="Period YYYY-MM-DD YYYY-MM-DD")
 @click.option("--out", type=click.Path(file_okay=False, path_type=Path), required=True, help="Directory for the tables and figures")
 @click.option("--smoothness", "smoothnesses", type=float, multiple=True, default=(0., .1, .25), show_default=True, help="Smoothness levels; 0 is the linear surface")
+@click.option("--population", "populations", type=click.Choice(list(SETS)), multiple=True, default=tuple(SETS), show_default=True, help="Option sets whose fits are read; repeat for both")
 @click.option("--exclude-halfdays", "exclude_halfdays", is_flag=True, help="Exclude NYSE early-close days (included by default)")
 @click.option("--skip-missing", is_flag=True, help="Leave out days without a cached fit instead of failing")
 @click.option("--workers", default=_cli_defaults.workers, type=int, help="Number of workers")
-def main(ticker: str, period: list[dt.datetime], out: Path, smoothnesses: tuple[float, ...], exclude_halfdays: bool, skip_missing: bool, workers: int):
+def main(ticker: str, period: list[dt.datetime], out: Path, smoothnesses: tuple[float, ...], populations: tuple[str, ...], exclude_halfdays: bool, skip_missing: bool, workers: int):
     """Write the fit-statistics tables and time-series figures of TICKER from the cached fits."""
     date_range = DateRange(start=period[0].date(), end=period[1].date(), exclude_half_days=exclude_halfdays)
     out.mkdir(parents=True, exist_ok=True)
     summaries = {}
-    for population in SETS:
+    for population in populations:
         by_smoothness = {}
         for smoothness in smoothnesses:
             config = fit_config(smoothness)

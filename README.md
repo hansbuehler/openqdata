@@ -13,8 +13,27 @@ Targets Python 3.13 and supports Python 3.12–3.14.
 
 ```sh
 python -m pip install openqdata          # or: pip install -e '.[test]' from a clone
-export OQ_DATA_ROOT="$HOME/.local/share/openqdata"
+export OQ_DATA_ROOT=/path/to/your/data   # optional; the default is ~/.local/share/openqdata
 ```
+
+### Reading one day of the WIDB benchmark data
+
+Stored fits are identified by their full configuration. **Always build it with `fit_config(smoothness)`**: `MkArbFree(smoothness=0.1)` has different settings and finds nothing. Read with `override_cache_mode="cacheonly"`, so that a missing day raises instead of being fitted or downloaded.
+
+```python
+from datetime import date
+from openqdata.arbfree.arbfree import ArbFreePricer
+from openqdata.widb.arbfree import arb_free_model_day, fit_config
+from openqdata.widb.sanos import fit_sanos_model_day
+
+fitted = arb_free_model_day("SPX", date(2025, 8, 28), mk_arb_free=fit_config(0.1), override_cache_mode="cacheonly")  # full book
+model, stats = ArbFreePricer.from_dict(fitted["model"]), fitted["stats"]
+reduced = fit_sanos_model_day("SPX", date(2025, 8, 28), fit_config(0.1), override_cache_mode="cacheonly")              # reduced set
+```
+
+Smoothness is `0` (linear), `0.1` or `0.25`. The data are licensed: you need your own WRDS access, and the fits live in your configured data locations, never in Git.
+
+### Clients
 
 ```python
 from openqdata.widb import WIDBClient
@@ -22,7 +41,6 @@ from openqdata.massive import MassiveClient
 from openqdata.yahoo import YFClient
 from openqdata.fred import FREDClient
 from openqdata.vixdata import CboeClient
-from openqdata.arbfree.arbfree import MkArbFree
 ```
 
 ## Documentation

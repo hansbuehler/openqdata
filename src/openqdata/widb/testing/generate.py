@@ -10,7 +10,7 @@ from openqdata.widb.testing.scope import DATES, TICKERS
 
 
 def generate_day(ticker, d):
-    from openqdata.widb.arbfree import MkArbFree, mk_arb_free_day
+    from openqdata.widb.arbfree import fit_config, mk_arb_free_day
     from openqdata.widb.day import (
         ExpiryFilter,
         RawDayFilter,
@@ -20,7 +20,7 @@ def generate_day(ticker, d):
 
     raw_day_filter = RawDayFilter()
     expiry_filter = ExpiryFilter()
-    mk_arb_free = MkArbFree()
+    mk_arb_free = fit_config()
     verbose = Context.all
 
     raw_day = collect_raw_day(ticker, d, raw_day_filter=raw_day_filter, verbose=verbose, raise_if_bad_day=False)

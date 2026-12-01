@@ -12,7 +12,7 @@ The fitter represents each expiry by discrete probability masses on a strike gri
 
 All three are linear constraints, so finding a surface inside the bid/ask spread is a linear program. For the linear surface, a fit inside bid/ask exists, up to numerical precision, if and only if the quotes are free of arbitrage. A smooth surface is more restrictive and can miss quotes that are free of arbitrage.
 
-- **Linear (DLV) surface:** `smoothness=None` or `0`. See [SSRN 2642630](https://papers.ssrn.com/sol3/papers.cfm?abstract_id=2642630) and [arXiv:2211.13227](https://arxiv.org/abs/2211.13227).
+- **Linear (DLV, discrete local volatility) surface:** `smoothness=None` or `0`. See [SSRN 2642630](https://papers.ssrn.com/sol3/papers.cfm?abstract_id=2642630) and [arXiv:2211.13227](https://arxiv.org/abs/2211.13227).
 - **SANOS surface:** `smoothness > 0`. A smooth, arbitrage-free, non-parametric option surface, following [SANOS](https://arxiv.org/abs/2601.11209). The strike range is extended per remark 2.7 of that paper.
 
 All inputs use forward-normalized, undiscounted coordinates: the strike is `k = K/F` and the call price is `c = C/(DF·F)`. Maturities are year fractions.
@@ -37,7 +37,9 @@ Before fitting it adds one strike below and one above the quotes, where the call
 
 In the surface fit, if the first solver stops early with fewer than 90% of quotes inside bid/ask, `MkArbFree` runs Clarabel as well. It keeps the Clarabel result if that is optimal or has more quotes inside bid/ask, and the first result otherwise.
 
-**Objective.** The surface fit minimizes `(1 − w) · Σᵢ eᵢ + w · Σᵢ |fitᵢ − midᵢ| / hᵢ` over all quotes, with `w = mid_fit_weight`. `eᵢ` is the distance of quote `i` outside bid/ask divided by `hᵢ`, the half-spread floored at `min_half_spread`. The first term keeps the fit inside bid/ask; the second pulls it towards the mid.
+### Objective
+
+The surface fit minimizes `(1 − w) · Σᵢ eᵢ + w · Σᵢ |fitᵢ − midᵢ| / hᵢ` over all quotes, with `w = mid_fit_weight`. `eᵢ` is the distance of quote `i` outside bid/ask divided by `hᵢ`, the half-spread floored at `min_half_spread`. The first term keeps the fit inside bid/ask; the second pulls it towards the mid.
 
 | Parameter | Default | Meaning |
 |---|---|---|
@@ -49,6 +51,8 @@ In the surface fit, if the first solver stops early with fewer than 90% of quote
 | `min_half_spread` | `1e-4` | Spread floor for weighting and error statistics, in normalized units. |
 | `min_dlv`, `max_dlv` | `None` | Optional bounds on discrete local volatility. |
 | `timeout_seconds` | `300` | Solver time limit per fit, in seconds. It is excluded from the cache key. |
+
+`no_arb_mode`, `min_atm_vol`, `min_strikes_per_expiry`, `min_density` and `min_dC_eps` are expert settings described in the class. All fields except `timeout_seconds` are part of the cache key. For the WIDB benchmark data use `openqdata.widb.arbfree.fit_config(smoothness)`, not the defaults of this class; see [default settings per smoothness](widb-benchmark/pipeline.md#default-settings-per-smoothness).
 
 ### Reweighting
 

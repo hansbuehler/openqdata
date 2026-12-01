@@ -35,13 +35,8 @@ Both scripts fit `MkArbFree(no_arb_mode="surface", mid_fit_weight=0.1)` to the c
 
 ## Differences from the paper
 
-The paper's figures were produced with an earlier implementation of the fitter and an earlier data cleaning. The scripts reproduce the method and the figure layout, not the exact numbers.
+The paper's figures were produced with an earlier implementation of the fitter and an earlier data cleaning. The scripts reproduce the method and the figure layout, not the exact numbers. Both day books have 1,000 options in 48 expiries, 1 to 657 business days out.
 
-| | Paper | This reproduction |
-|---|---|---|
-| 2025-05-06 options and expiries | 1,000 in 48, 1–657 business days | 1,000 in 48, 1–657 business days |
-| Within bid/ask (η = 0.25) | 91.4% | 93.5% |
-| Median miss, in half-spreads | 21% | 73% |
-| Fit time | under 1 s | under 1 s |
+A comparison of fit quality made in November 2026 predates the correction of the fit objective and is no longer valid; rerun the scripts for current figures.
 
 The 1249-day expiry on 2023-07-18 (2026-12-18) has fewer traded strikes than the default `ExpiryFilter` requires, so it is not in the default cleaned book. `--relax-expiry-filter --live` rebuilds that day with the traded-strike requirements turned off. This needs WRDS access and is untested.

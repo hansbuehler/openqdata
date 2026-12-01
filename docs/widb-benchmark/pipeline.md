@@ -64,7 +64,7 @@ Source: [day.py](../../src/openqdata/widb/day.py), [bad.py](../../src/openqdata/
 `MkArbFree` first fits each expiry on its own with a linear model, then fits one arbitrage-free surface across expiries:
 
 - **Per expiry.** The fitter adds a strike below and above the quotes where the call is at intrinsic value, trimming boundary strikes whose slope does not allow it. It masks strikes that cannot be fitted within bid/ask, drops an expiry if fewer than half of its strikes can be fitted, and drops expiries with fewer than 5 strikes.
-- **Surface.** `smoothness=None` (or `0`) gives the linear surface; `0.1` and `0.25` give SANOS surfaces, where the smoothness η sets the smoothing kernel's volatility to `√η` times the at-the-money volatility. The [objective](../arbfree.md#classes) penalizes the distance outside bid/ask in half-spreads, plus a small weight on the distance from the mid.
+- **Surface.** `smoothness=None` (or `0`) gives the linear surface; `0.1` and `0.25` give SANOS surfaces, where the smoothness η sets the smoothing kernel's volatility to `√η` times the at-the-money volatility. The [objective](../arbfree.md#objective) penalizes the distance outside bid/ask in half-spreads, plus a small weight on the distance from the mid.
 
 `mk_arb_free_day` returns **all rows of the retained expiries**: `mask_arb_free` marks the strikes active in the per-expiry fit, `pure_fit1_*` is the per-expiry fit and `pure_fitX_*` the surface fit. The calibration quotes `pure_bid_price` / `pure_ask_price` are never replaced by fitted values.
 
@@ -78,7 +78,7 @@ The benchmark data use a different fit method at each smoothness. `openqdata.wid
 | 0.1 | `0.01`: fit to the bid/ask | up to 4 fits, until 90% of quotes are within bid/ask | `fit_config(0.1)` |
 | 0.25 | `1`: fit to the mids | up to 4 fits, until 75% of quotes are within bid/ask | `fit_config(0.25)` |
 
-The aim is the highest share of quotes within bid/ask at an acceptable run time. The [toolkit page](../arbfree.md#classes) defines the objective and the [reweighting](../arbfree.md#reweighting).
+The aim is the highest share of quotes within bid/ask at an acceptable run time. The [toolkit page](../arbfree.md#objective) defines the objective and the [reweighting](../arbfree.md#reweighting).
 
 - **Linear.** The linear surface reaches almost every quote whatever the method: the mid fit and the bid/ask fit were within 0.2 points of each other on all 27 test days (99.80% against 99.85% on average). The mid fit has fewer variables and takes about half the time, so it is used.
 - **0.1.** The bid/ask fit is ahead on almost every day: by 0.1 to 0.8 points on normal days and by 2.0 to 3.5 points on the three stressed days of the test, after reweighting. Its misses are also much smaller. It takes about 2.5 times as long as the mid fit. Reweighting only runs on the few days below 90%.
@@ -110,14 +110,14 @@ Source: [WIDB fit adapter](../../src/openqdata/widb/arbfree.py), [MkArbFree and 
 
 ## 4. The reduced set: `OptionsFilter`
 
-`fit_sanos_day` selects the reduced set from the linearly fitted full book and fits it:
+`fit_sanos_day` selects the reduced set from the benchmark linear fit of the full book, `fit_config(0)`, and fits it:
 
 ```python
 from datetime import date
 from openqdata.widb.arbfree import fit_config
 from openqdata.widb.sanos import fit_sanos_day
 
-rows = fit_sanos_day("SPX", date(2025, 1, 3), fit_config(0.1))
+rows = fit_sanos_day("SPX", date(2025, 1, 3), fit_config(0.1), override_cache_mode="cacheonly")   # read; drop cacheonly to compute
 ```
 
 The filters, in the order of the table (the output normalization does not affect the selection):
@@ -147,20 +147,23 @@ Source: [options_filter.py](../../src/openqdata/widb/options_filter.py), [sanos.
 python -m openqdata.widb.arbfree SPX --period 2005-01-03 2025-08-29 \
     --population all --population flt --smoothness 0.1 --smoothness 0 --smoothness 0.25 \
     --timeout-seconds 1800 --timeout-seconds 3600 --timeout-seconds 7200 \
-    --workers 12 --threads 2 --report spx-timing.md
+    --workers 12 --threads 2 --report /path/outside/git/spx-timing.md
 ```
 
-This is the complete run behind the published SPX results: six passes, one per option set and smoothness, in the order given.
+This is the run that produces the results on the [interpolation quality](fit-quality.md) page: six passes, one per option set and smoothness, in the order given. It takes about three days on 24 cores. Try settings on a few days with `--date` first.
+
+The command fits with cached raw and enriched days, and downloads a day from WRDS if it is missing. Download and enrich first with `python -m openqdata.widb.day SPX --period ... --workers 4`: WRDS allows at most four concurrent connections. More fitting workers are safe once the days are cached.
 
 | Option | Meaning |
 |---|---|
+| `--period START END` | The dates to fit, `YYYY-MM-DD`. Default 2005-01-01 to 2025-09-01, the whole history. |
 | `--date` | Fit only this date instead of a period; repeat for several. |
 | `--population` | The option set to fit: `all` (default) or `flt`; repeat for both. |
 | `--smoothness` | SANOS smoothness, 0 (default) for the linear surface; repeat for several. |
 | `--mid-fit-weight`, `--reweight-max-iter`, `--reweight-min-within` | Override the [default settings](#default-settings-per-smoothness) of the smoothness. They are part of the fit's configuration, so each combination has its own cache entries. |
 | `--timeout-seconds` | Solver time limit per fit. Repeat with longer limits: the days which failed are fitted again with the next limit. |
-| `--workers`, `--threads` | Worker processes and numerical threads per worker (2 by default). Keep workers × threads within the number of cores. |
-| `--report` | Write the timing table to this file: days, failures, wall time and worker time per pass. It is rewritten after every pass. |
+| `--workers`, `--threads` | Worker processes (4 by default) and numerical threads per worker (2 by default). Keep workers × threads within the number of cores. |
+| `--report` | Write the timing table to this file, outside the Git tree: days, failures, wall time and worker time per pass. It is rewritten after every pass. |
 | `--exclude-halfdays` | Leave out NYSE early-close days, which are included by default. |
 | `--newest-first` | Fit the most recent days first. |
 | `--refresh` | Recompute and overwrite existing fits. |
@@ -170,7 +173,7 @@ Completed days are read from the cache, so an interrupted run resumes where it s
 
 The thread limit matters: without it every worker starts one thread per core, and the fits slow each other down.
 
-Read the results back through the same cached functions:
+Read the results back through the same cached functions, always with `fit_config` and `override_cache_mode="cacheonly"`. With another configuration nothing is found; without `cacheonly` a missing day is fitted, or downloaded, instead of raising:
 
 ```python
 from datetime import date
@@ -181,18 +184,41 @@ from openqdata.widb.sanos import fit_sanos_day, fit_sanos_model_day
 config, d = fit_config(0.1), date(2025, 8, 28)
 fitted = arb_free_model_day("SPX", d, mk_arb_free=config, override_cache_mode="cacheonly")     # all
 model = ArbFreePricer.from_dict(fitted["model"])
-stats = fitted["stats"]            # num_options, fraction_outside, mean_excess, median_excess, run times, dropped_expiry_ids
+stats = fitted["stats"]            # see the field reference for every statistic
 rows = mk_arb_free_day("SPX", d, mk_arb_free=config, override_cache_mode="cacheonly")
 
 fitted_flt = fit_sanos_model_day("SPX", d, config, override_cache_mode="cacheonly")            # flt
 rows_flt = fit_sanos_day("SPX", d, config, override_cache_mode="cacheonly")
 ```
 
-`stats` refers to the quotes the model was fitted to. `python -m openqdata.widb.fitstats` collects the statistics of a period and evaluates every model on both sets; see [interpolation quality](fit-quality.md#reproducing-the-results).
+`stats` refers to the quotes the model was fitted to; the [field reference](fields.md#fit-statistics) lists every entry. `python -m openqdata.widb.fitstats` collects the statistics of a period and evaluates every model on both sets; see [interpolation quality](fit-quality.md#reproducing-the-results).
+
+### Where the fits are stored
+
+Below the configured `processed` location:
+
+| What | Path |
+|---|---|
+| Raw and enriched days | `widb/day/raw/<filter label>/<ticker>/<date>`, `widb/day/enrich/<filter label>/<ticker>/<date>` |
+| Full book: model and statistics, fitted rows | `widb/day/model/<label>/<ticker>/<date>.h5`, `widb/day/arbfree/<label>/<ticker>/<date>` |
+| Reduced set | `arbfree/fit_sanos_model_day/<filters>/<fit configuration>/<ticker>/<date>.h5`, and `fit_sanos_day` likewise |
+
+The label ends in a hash of the full configuration, so each configuration has its own folder. To see which days of a configuration are fitted, read the statistics with `skip_missing=True`:
+
+```python
+from datetime import date
+from openqdata.biz_calendar import DateRange
+from openqdata.widb.arbfree import fit_config
+from openqdata.widb.fitstats import fit_statistics
+
+stats = fit_statistics("SPX", DateRange(date(2005, 1, 3), date(2025, 8, 29), exclude_half_days=False),
+                       mk_arb_free=fit_config(0.25), skip_missing=True, workers=8)
+print(len(stats), "days fitted, latest", stats.index.max())
+```
 
 ## Step by step in Python
 
-This example runs the stages one at a time for one day. It uses cached provider data where available and downloads missing observations otherwise; tests use stored inputs and block provider access.
+This example runs the stages one at a time for one day. It **computes**: it uses cached data where available, writes what it computes to the cache, and downloads missing observations from WRDS. To only read, pass `override_cache_mode="cacheonly"` to each call.
 
 `enrich_day` and `mk_arb_free_day` identify cached results by ticker, date and configuration, not by the contents of a frame passed in. If you modify `raw` or `enriched`, pass `override_cache_mode="off"` to the consuming calls.
 
@@ -202,13 +228,12 @@ from datetime import date
 import numpy as np
 from cdxcore.verbose import Context
 
-from openqdata.arbfree.arbfree import MkArbFree
-from openqdata.widb.arbfree import mk_arb_free_day
+from openqdata.widb.arbfree import fit_config, mk_arb_free_day
 from openqdata.widb.day import ExpiryFilter, RawDayFilter, collect_raw_day, enrich_day
 from openqdata.widb.options_filter import OptionsFilter, filter_options_day
 
 ticker, day, quiet = "SPX", date(2025, 1, 3), Context.quiet
-raw_filter, expiry_filter, linear = RawDayFilter(), ExpiryFilter(), MkArbFree()
+raw_filter, expiry_filter, linear = RawDayFilter(), ExpiryFilter(), fit_config(0)   # the benchmark linear fit
 selection = OptionsFilter(normalize=False)
 
 raw = collect_raw_day(ticker, day, raw_filter, verbose=quiet)
@@ -226,7 +251,7 @@ def fit(frame, smoothness):
                   strikes=[g.pure_strike.to_numpy(float) for g in groups],
                   bids=[g.pure_bid_price.to_numpy(float) for g in groups],
                   asks=[g.pure_ask_price.to_numpy(float) for g in groups])
-    model = MkArbFree(smoothness=smoothness)(**market, verbose=quiet)
+    model = fit_config(smoothness)(**market, verbose=quiet)     # fitted in memory, not cached
     return model, model.compute_market_fit(**market, and_vols=False)
 
 
@@ -257,5 +282,6 @@ series = build_time_series(ticker, DateRange(day, day, exclude_half_days=False),
 - The array width is the largest day of the period. `series["is_valid"]` marks real rows; it is a padding mask, distinct from `mask_arb_free`.
 - `table_of_time_series(series)` prints shape, dtype, size and simple statistics of every field.
 - Use at most four workers when the pool downloads from WRDS.
+- `TimeSeriesDefinition()` uses the benchmark linear fit, `fit_config(0)`, by default.
 
 Source: [timeseries.py](../../src/openqdata/widb/timeseries.py), [field reference](fields.md).

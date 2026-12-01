@@ -85,7 +85,9 @@
   from cdxcore.subdir import SubDir
   from cdxcore.uniquehash import named_unique_filename48_8
 
-  _cache = SubDir("~/.cache/", fmt=SubDir.PYTREE_HDF5)
+  from openqdata import env
+
+  _cache = env.locations.processed("<source>", fmt=SubDir.PYTREE_HDF5)   # never a hand-made directory
 
   @_cache.cache(
       "0.1",
@@ -103,7 +105,7 @@
 - Treat sample axes explicitly. Use names such as `S`, `TAU`, `T`, and `N` consistently with their established meanings, and document reductions over them.
   Validate shapes using ``assert``.
 - Preserve reproducibility: use explicit random generators (avoid the global ``numpy.random`` state) and seed them deliberately.
-- When changing objective semantics, density construction or cached-output interpretation, bump the relevant `@version(...)` dependency so incompatible caches are recomputed rather than loaded silently.
+- When changing objective semantics, density construction or cached-output interpretation, bump the relevant `@version(...)` dependency so incompatible caches are recomputed rather than loaded silently. A bump of the WIDB fitter or day pipeline invalidates days of refitting: agree it with the maintainer first.
 
 ## Data and financial conventions
 
@@ -123,7 +125,7 @@
 
   ```bash
   python -m py_compile path/to/module.py
-  pytest -q tests/test_relevant_module.py
+  PYTHONDONTWRITEBYTECODE=1 python -m pytest -q -p no:cacheprovider tests/test_relevant_module.py
   ruff check --select I path/to/module.py tests/test_relevant_module.py
   ```
 
