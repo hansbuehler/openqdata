@@ -100,7 +100,7 @@ The detailed figures below have one column per smoothness. Their first two rows 
 
 ## Reproducing the results
 
-The batch command stores each day's model and statistics. `openqdata.widb.fitstats` reads them back, evaluates every model on both sets, and writes the tables, the figures, one CSV of daily statistics per configuration and the two figures:
+The batch command stores each day's model and statistics. `openqdata.widb.fitstats` reads them back, evaluates every model on both sets, and writes the tables, one CSV of daily statistics per configuration, and the figures (one per option set, and the fit-scope figure when both sets are read):
 
 ```sh
 python -m openqdata.widb.fitstats SPX --period 2005-01-03 2025-08-29 --out /path/outside/git --workers 12
