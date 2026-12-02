@@ -25,27 +25,53 @@ Daily values are averaged with each day counting once, whatever its size.
 
 ## Results for SPX
 
-> **Status, 2 December 2026.** Full book at all three smoothness levels: final, from the refit with the corrected objective and the [settings per smoothness](pipeline.md#default-settings-per-smoothness). The reduced set is being refitted; its results follow.
+> **Status, 2 December 2026.** Final: full book and reduced set at all three smoothness levels, from the refit with the corrected objective and the [settings per smoothness](pipeline.md#default-settings-per-smoothness).
 
-All 5,193 days from 2005-01-03 to 2025-08-29 have a fit at every level; no day failed.
+All 5,193 days from 2005-01-03 to 2025-08-29 have a fit for both sets at every level; no day failed.
 
-### Within bid/ask
+### Measured on the full book
 
-| Smoothness | Measured on the full book | Measured on the reduced set | Days under 90% | Days under 75% | Worst day |
-|---:|---:|---:|---:|---:|---|
-| 0 (linear) | 97.74% | 98.95% | 2 | 0 | 2006-01-31, 86.8% |
-| 0.1 | 98.46% | 99.66% | 4 | 0 | 2020-03-16, 79.4% |
-| 0.25 | 94.21% | 93.94% | 727 | 84 | 2020-03-16, 50.2% |
+| Smoothness | Model fitted to the full book | Model fitted to the reduced set |
+|---:|---:|---:|
+| 0 (linear) | 97.74% | 61.79% |
+| 0.1 | 98.46% | 67.71% |
+| 0.25 | 94.21% | 65.74% |
 
-Mean daily share of quotes within bid/ask, for the models fitted to the full book. The reduced-set column measures the same models on the reduced set's quotes.
+Mean daily share of the full book's quotes within bid/ask. A model fitted to the reduced set has not seen most of these quotes, so its figures here measure extrapolation, not fit.
+
+### Measured on the reduced set
+
+| Smoothness | Model fitted to the full book | Model fitted to the reduced set |
+|---:|---:|---:|
+| 0 (linear) | 98.95% | 99.38% |
+| 0.1 | 99.66% | 99.61% |
+| 0.25 | 93.94% | 95.21% |
+
+Mean daily share of the reduced set's quotes within bid/ask. On the same quotes, fitting only the reduced set gains 0.4 points at linear and 1.3 at 0.25, and nothing at 0.1.
 
 ### Each fit on the quotes it was fitted to
 
-| Smoothness | Days | Reweighted | Mean excess (half-spreads) | Median of daily median excess | Median fit time (s) | Total fit time | Median options |
-|---:|---:|---:|---:|---:|---:|---:|---:|
-| 0 (linear) | 5,193 | 0 | 0.384 | 0.132 | 1.3 | 12 h | 1,473 |
-| 0.1 | 5,193 | 5 | 0.189 | 0.107 | 26.1 | 440 h | 1,473 |
-| 0.25 | 5,193 | 133 | 0.594 | 0.200 | 4.3 | 287 h | 1,473 |
+| Fitted to | Smoothness | Days | Reweighted | Days under 90% | Days under 75% | Worst day | Mean excess (half-spreads) | Median of daily median excess | Median options |
+|---|---:|---:|---:|---:|---:|---|---:|---:|---:|
+| full book | 0 | 5,193 | 0 | 2 | 0 | 2006-01-31, 86.8% | 0.384 | 0.132 | 1,473 |
+| full book | 0.1 | 5,193 | 5 | 4 | 0 | 2020-03-16, 79.4% | 0.189 | 0.107 | 1,473 |
+| full book | 0.25 | 5,193 | 133 | 727 | 84 | 2020-03-16, 50.2% | 0.594 | 0.200 | 1,473 |
+| reduced set | 0 | 5,193 | 0 | 2 | 0 | 2006-01-31, 85.5% | 0.341 | 0.041 | 568 |
+| reduced set | 0.1 | 5,193 | 3 | 3 | 0 | 2006-01-31, 85.5% | 0.290 | 0.000 | 568 |
+| reduced set | 0.25 | 5,193 | 173 | 613 | 153 | 2019-10-09, 42.7% | 0.794 | 0.353 | 568 |
+
+### Run time
+
+| Fitted to | Smoothness | Median fit time per day | Total fit time | Wall time, 12 workers |
+|---|---:|---:|---:|---:|
+| full book | 0 | 1.3 s | 12 h | 1.0 h |
+| full book | 0.1 | 26.1 s | 440 h | 29.6 h |
+| full book | 0.25 | 4.3 s | 287 h | 24.0 h |
+| reduced set | 0 | 0.2 s | 0.4 h | 0.05 h |
+| reduced set | 0.1 | 0.9 s | 2.4 h | 0.23 h |
+| reduced set | 0.25 | 0.5 s | 1.3 h | 0.13 h |
+
+Fit time is the solver time of the per-expiry and surface fits; wall time is the batch command's elapsed time for the whole history, including data loading. The full-book fits at 0.1 and 0.25 ran while other jobs shared the machine for long stretches, so their times are on the high side. The reduced set takes minutes for all 21 years against one to thirty hours for the full book.
 
 - **Linear.** The share within bid/ask is the same as with the previous objective (97.74%). The shortfall from 100% is mostly the strikes masked in the per-expiry stage, not the surface fit. The two days under 90% are 2006-01-31 (114 quotes) and 2015-11-27.
 - **0.1.** On the 2,389 days since 2016-02-29 that can be compared with the previous fits, the share within bid/ask rose from 98.30% to 98.55%, and only one day lost more than a point (2020-03-17, 91.8% against 93.4%).
@@ -53,13 +79,20 @@ Mean daily share of quotes within bid/ask, for the models fitted to the full boo
 - **0.25.** The surface often cannot follow the near-the-money skew in stressed markets, so the share within bid/ask falls in 2015–2016, 2019–2022 and April 2025. Compared with the previous fits it rose from 94.11% to 94.21% on average, the days under 75% fell from 133 to 84, and no day is below 50% (the previous worst was 37.0%). 22 days, all in 2005–2008 with books of 79 to 309 quotes, are 1 to 2 points lower, which is one to four quotes.
 - **Reweighting at 0.25** ran on 133 days, nearly all in 2019–2022, and raised the share within bid/ask by 3.8 points on average (at most 17.8) over the day's first fit. Most of these days stay below 75%. On them the quotes still outside miss by more: the price of raising the count.
 - **The reduced set is harder at 0.25.** Its quotes are concentrated near the money, where the smooth surface misses the skew, so measured on the reduced set the share within bid/ask (93.94%) is below the full book's, unlike at the other levels.
+- **Reduced set.** Its fits are as good as or better than the full-book fits on its own quotes, at a fraction of the time. At 0.25 its weak days are 2019–2022, as for the full book, and 173 days were reweighted. One day stands out on the excess: 2013-02-01 at linear and 0.1, where a single quote of 333 misses by 38 and 136 half-spreads respectively; the share within bid/ask that day is above 98%.
 - **Fit time** at 0.1 rises with the size of the book: seconds before 2015, 25 to 45 minutes per day in 2024–2025. Most of the refit ran while other jobs shared the machine, so the times are on the high side.
 
 ### Time series
 
-Each column is one smoothness. The first two rows show the same model measured on the full book and on the reduced set; the remaining rows refer to the full book. Days whose fit was reweighted are marked in orange.
+Each column is one smoothness. The first two rows show the same model measured on the full book and on the reduced set; the remaining rows refer to the quotes the model was fitted to. Days whose fit was reweighted are marked in orange.
+
+**Models fitted to the full book**
 
 ![Daily fits to the full book](../figures/spx-fit-statistics-all.png)
+
+**Models fitted to the reduced set**
+
+![Daily fits to the reduced set](../figures/spx-fit-statistics-flt.png)
 
 ## Reproducing the results
 
