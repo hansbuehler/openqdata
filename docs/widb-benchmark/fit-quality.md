@@ -84,7 +84,11 @@ Fit time is the solver time of the per-expiry and surface fits; wall time is the
 
 ### Time series
 
-Each column is one smoothness. The first two rows show the same model measured on the full book and on the reduced set; the remaining rows refer to the quotes the model was fitted to. Days whose fit was reweighted are marked in orange.
+**Each fit on the quotes it was fitted to.** The full-book models measured on the full book (blue), the reduced-set models measured on the reduced set (green). Days whose fit was reweighted are marked in orange. The excess axis is capped at 10 half-spreads; a few days with one or two far misses go beyond it.
+
+![Each fit on the quotes it was fitted to](../figures/spx-fit-statistics-scope.png)
+
+The detailed figures below have one column per smoothness. Their first two rows show the same model measured on the full book and on the reduced set; the remaining rows refer to the quotes the model was fitted to.
 
 **Models fitted to the full book**
 
@@ -96,7 +100,7 @@ Each column is one smoothness. The first two rows show the same model measured o
 
 ## Reproducing the results
 
-The batch command stores each day's model and statistics. `openqdata.widb.fitstats` reads them back, evaluates every model on both sets, and writes the tables, one CSV of daily statistics per configuration and the two figures:
+The batch command stores each day's model and statistics. `openqdata.widb.fitstats` reads them back, evaluates every model on both sets, and writes the tables, the figures, one CSV of daily statistics per configuration and the two figures:
 
 ```sh
 python -m openqdata.widb.fitstats SPX --period 2005-01-03 2025-08-29 --out /path/outside/git --workers 12

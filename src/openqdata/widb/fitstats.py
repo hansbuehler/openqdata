@@ -193,6 +193,54 @@ def summary_table(summaries: dict[tuple[str, float | None], dict]) -> str:
 #: Colours of the time series: days fitted once, and days where the reweighted fits ran.
 COLOR_SINGLE_FIT, COLOR_REWEIGHTED = "#2a78d6", "#eb6834"
 
+#: Upper limit of the excess axis in :func:`plot_fit_scope`, in half-spreads.
+EXCESS_AXIS_CAP = 10.
+
+#: Colours of the two option sets in :func:`plot_fit_scope`.
+COLOR_SET = {"all": "#2a78d6", "flt": "#1baf7a"}
+
+
+def plot_fit_scope(stats: dict[str, dict[float | None, pd.DataFrame]], title: str, path: Path) -> None:
+    """
+    Each fit measured on the quotes it was fitted to: the full-book models on the full book, the reduced-set models on
+    the reduced set. One column per smoothness; rows: within bid/ask and mean excess. Reweighted days are marked.
+
+    ``stats`` maps the option set ("all", "flt") to the :func:`fit_statistics` frames by smoothness.
+    """
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+
+    smoothnesses = list(dict.fromkeys(s for frames in stats.values() for s in frames))
+    fig, axs = plt.subplots(2, len(smoothnesses), figsize=(6 * len(smoothnesses), 7), sharex=True, sharey="row", squeeze=False)
+    for c, smoothness in enumerate(smoothnesses):
+        axs[0, c].set_title(f"Smoothness {_eta(smoothness)}")
+        for population, frames in stats.items():
+            if smoothness not in frames:
+                continue
+            frame      = frames[smoothness]
+            dates      = pd.to_datetime(frame.index)
+            reweighted = (frame["num_surface_fits"] > 1).to_numpy()
+            for r, column in enumerate((f"within_{population}_percent", "mean_excess")):
+                axs[r, c].plot(dates, frame[column], linewidth=.6, color=COLOR_SET[population], zorder=2)
+                if reweighted.any():
+                    axs[r, c].scatter(dates[reweighted], frame[column].to_numpy()[reweighted], s=5, color=COLOR_REWEIGHTED, linewidths=0, zorder=3)
+        for r in range(2):
+            axs[r, c].grid(alpha=.3)
+    axs[0, 0].set_ylabel("Within bid/ask, own quotes (%)")
+    axs[1, 0].set_ylabel(f"Mean excess, own quotes\n(half-spreads, axis capped at {EXCESS_AXIS_CAP:g})")
+    axs[0, 0].set_ylim(0, 100)
+    axs[1, 0].set_ylim(0, EXCESS_AXIS_CAP)          # a handful of days with one or two far misses would flatten everything else
+    fig.suptitle(title, fontsize=14)
+    fig.legend(handles=[Line2D([], [], color=COLOR_SET[p], linewidth=1.5, label=f"fitted to and measured on the {SETS[p]}") for p in stats] +
+                       [Line2D([], [], color=COLOR_REWEIGHTED, marker="o", markersize=5, linestyle="", label="days with reweighted fits")],
+               loc="lower center", ncols=len(stats) + 1, frameon=False)
+    fig.autofmt_xdate()
+    fig.tight_layout(rect=(0., .05, 1., .97))
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+
 
 def plot_time_series(stats_by_smoothness: dict[float | None, pd.DataFrame], title: str, path: Path) -> None:
     """
@@ -259,9 +307,9 @@ def main(ticker: str, period: list[dt.datetime], out: Path, smoothnesses: tuple[
     """Write the fit-statistics tables and time-series figures of TICKER from the cached fits."""
     date_range = DateRange(start=period[0].date(), end=period[1].date(), exclude_half_days=exclude_halfdays)
     out.mkdir(parents=True, exist_ok=True)
-    summaries = {}
+    summaries, all_stats = {}, {}
     for population in populations:
-        by_smoothness = {}
+        by_smoothness = all_stats.setdefault(population, {})
         for smoothness in smoothnesses:
             config = fit_config(smoothness)
             stats = fit_statistics(ticker, date_range, population=population, mk_arb_free=config, skip_missing=skip_missing, workers=workers)
@@ -269,6 +317,8 @@ def main(ticker: str, period: list[dt.datetime], out: Path, smoothnesses: tuple[
             by_smoothness[config.smoothness] = stats
             summaries[(population, config.smoothness)] = summarize(stats)
         plot_time_series(by_smoothness, f"{ticker}: daily fits to the {SETS[population]}", out / f"{ticker.lower()}-fit-statistics-{population}.png")
+    if len(all_stats) > 1:
+        plot_fit_scope(all_stats, f"{ticker}: each fit on the quotes it was fitted to", out / f"{ticker.lower()}-fit-statistics-scope.png")
     table = summary_table(summaries)
     (out / f"{ticker.lower()}-fit-statistics.md").write_text(table)
     click.echo(table)
