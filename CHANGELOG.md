@@ -4,7 +4,7 @@
 
 - The WIDB pipeline's defaults (`mk_arb_free_day`, `arb_free_model_day`, `filter_options_day`, `TimeSeriesDefinition`, fit statistics) are the benchmark linear fit `fit_config(0)`, so a default call reads the stored data instead of computing a second data set. The reduced set is always selected from that fit.
 - `fitstats` takes `--population`.
-- Fit quality: final SPX full-book results for linear and smoothness 0.1 from the refit; 0.25 and the reduced set follow.
+- Fit quality: final SPX full-book results at all three smoothness levels from the refit; the reduced set follows.
 - Documentation: a "read one day" example in the README and getting started, expanded `AGENTS.md` (with `CLAUDE.md` pointing to it), cache-version behaviour, storage layout, fit statistics reference, batch-command defaults; examples read with `cacheonly`.
 - Fit objective corrected: the slack of a quote now measures the distance outside bid/ask. It measured the distance from the mid, which also made the per-expiry bid/ask fit infeasible. The mid term is the sum over quotes of the distance from the mid; it was the largest distance per expiry. All fits change; fitter data version 0.58. Every reported statistic counts a price as outside when it is outside the actual bid/ask, with no tolerance.
 - Each stored day fit records how many surface fits it took (`num_surface_fits`) and the share within bid/ask after the first and in the kept fit (`within_first_fit`, `within_kept_fit`); the fit-statistics table counts the reweighted days and the time-series figures mark them in a second colour.
