@@ -1,22 +1,25 @@
-"""Runs the offline example of docs/getting-started.md so it cannot drift from the code."""
+"""Runs the offline guided walk of docs/arbfree.md so it cannot drift from the code."""
 
 import re
 from pathlib import Path
 
-DOC = Path(__file__).resolve().parents[1] / "docs" / "getting-started.md"
+import matplotlib
+
+DOC = Path(__file__).resolve().parents[1] / "docs" / "arbfree.md"
 
 
-def _first_example() -> str:
+def _walk() -> str:
     text = DOC.read_text(encoding="utf-8")
-    section = text.split("## A first example, without any data", 1)[1].split("\n## ", 1)[0]
+    section = text.split("## Guided walk", 1)[1].split("\n## ", 1)[0]
     blocks = re.findall(r"```python\n(.*?)```", section, flags=re.S)
-    assert len(blocks) == 1
-    return blocks[0]
+    assert len(blocks) == 7                        # imports and six steps
+    return "\n".join(blocks)
 
 
-def test_getting_started_example_runs(capsys):
+def test_arbfree_guided_walk_runs(capsys):
+    matplotlib.use("Agg")
     namespace: dict = {}
-    exec(compile(_first_example(), str(DOC), "exec"), namespace)
+    exec(compile(_walk(), str(DOC), "exec"), namespace)
     out = capsys.readouterr().out
-    assert "100.0% of quotes within bid/ask" in out
-    assert namespace["vols"].shape == (1, 3)
+    assert "linear: 100.0% within bid/ask" in out and "SANOS 0.1: 100.0% within bid/ask" in out
+    assert namespace["vols"].shape == (3, 5)

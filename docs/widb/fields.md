@@ -92,7 +92,7 @@ Fits stored before `num_surface_fits`, `within_first_fit` and `within_kept_fit` 
 
 ## Saved model parameters
 
-A saved model is `ArbFreePricer.to_dict()`, cached per day by `arb_free_model_day` (`all`) and `fit_sanos_model_day` (`flt`). Reload it with `ArbFreePricer.from_dict` (see [the toolkit](../arbfree.md#saving-and-reloading)); optional fields are encoded for HDF5 and should not be interpreted by reading sentinel strings directly. The model uses normalized strikes and prices; join its maturities to the daily rows to recover the corresponding expiry dates, forwards and discount factors.
+A saved model is `ArbFreePricer.to_dict()`, cached per day by `arb_free_model_day` (`all`) and `fit_sanos_model_day` (`flt`). Reload it with `ArbFreePricer.from_dict` (see [the toolkit](../arbfree.md#6-save-and-reload)); optional fields are encoded for HDF5 and should not be interpreted by reading sentinel strings directly. The model uses normalized strikes and prices; join its maturities to the daily rows to recover the corresponding expiry dates, forwards and discount factors.
 
 | Model field | Meaning |
 | --- | --- |

@@ -160,8 +160,8 @@ def main() -> None:
     parser.add_argument("--max-nms", type=float, default=MAX_NMS,
                         help=f"Moneyness window |nms_atm| <= MAX_NMS before fitting (default {MAX_NMS:g}; 0 disables).")
     parser.add_argument("--relax-expiry-filter", action="store_true",
-                        help="Keep expiries with few traded strikes (needed for 1249 DTE; requires --live "
-                             "unless the relaxed enriched day is cached).")
+                        help="Keep expiries with few traded strikes (needed for 1249 DTE). The day is cleaned "
+                             "again from the cached raw day and not stored.")
     args = parser.parse_args()
 
     import matplotlib

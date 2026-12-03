@@ -5,9 +5,9 @@ Data connectors and processing pipelines with simple, versioned caching, for aca
 The package has four parts:
 
 1. **Caching and configuration.** Every result is cached under two storage locations, `raw` and `processed`, keyed by its scope and configuration. Data are downloaded or computed when first needed and read from the cache afterwards.
-2. **Data connectors** for [WRDS](https://wrds-www.wharton.upenn.edu/) [OptionMetrics IvyDB US](https://optionmetrics.com/) (WIDB), [Massive](https://massive.com/), [Yahoo Finance](https://finance.yahoo.com/), [FRED](https://fred.stlouisfed.org/) and [Cboe VIX](https://www.cboe.com/tradable_products/vix/). You need your own access to each provider. Access credentials are set in environment variables (`WRDS_USERNAME` with a WRDS `.pgpass` file, `MASSIVE_TOKEN`, `FRED_API_KEY`); Yahoo Finance and Cboe need none. See [provider credentials](https://github.com/hansbuehler/openqdata/blob/main/docs/getting-started.md#provider-credentials).
-3. **The WIDB benchmark data.** Cleaned daily SPX option quotes from OptionMetrics, 2005–2025, with an arbitrage-free interpolation of each day's quotes: a linear or [SANOS](https://arxiv.org/abs/2601.11209) surface that prices any strike and maturity. See [the benchmark data](https://github.com/hansbuehler/openqdata/blob/main/docs/widb-benchmark/pipeline.md) and [how well the surfaces fit](https://github.com/hansbuehler/openqdata/blob/main/docs/widb-benchmark/fit-quality.md).
-4. **The `arbfree` toolkit.** It fits arbitrage-free option surfaces to bid/ask quotes from any source.
+2. **Data connectors** for [WRDS](https://wrds-www.wharton.upenn.edu/) [OptionMetrics IvyDB US](https://optionmetrics.com/) (WIDB), [Massive](https://massive.com/), [Yahoo Finance](https://finance.yahoo.com/), [FRED](https://fred.stlouisfed.org/) and [Cboe VIX](https://www.cboe.com/tradable_products/vix/). You need your own access to each provider. Access credentials are set in environment variables (`WRDS_USERNAME` with a WRDS `.pgpass` file, `MASSIVE_TOKEN`, `FRED_API_KEY`); Yahoo Finance and Cboe need none. See [data providers](https://github.com/hansbuehler/openqdata/blob/main/docs/getting-started.md#data-providers).
+3. **The WIDB benchmark data.** Cleaned daily SPX option quotes from OptionMetrics, 2005–2025, with an arbitrage-free interpolation of each day's quotes: a linear or [SANOS](https://arxiv.org/abs/2601.11209) surface that prices any strike and maturity. See [the benchmark data](https://github.com/hansbuehler/openqdata/blob/main/docs/widb/pipeline.md) and [how well the surfaces fit](https://github.com/hansbuehler/openqdata/blob/main/docs/widb/fit-quality.md).
+4. **The `arbfree` toolkit.** It fits arbitrage-free option surfaces, linear or SANOS, to bid/ask quotes from any source. See [MkArbFree and SANOS](https://github.com/hansbuehler/openqdata/blob/main/docs/arbfree.md), with a guided walk that runs offline.
 
 Supports Python 3.12–3.14.
 
@@ -15,7 +15,7 @@ Supports Python 3.12–3.14.
 python -m pip install openqdata
 ```
 
-[Getting started](https://github.com/hansbuehler/openqdata/blob/main/docs/getting-started.md) has a first example that needs no data.
+[Getting started](https://github.com/hansbuehler/openqdata/blob/main/docs/getting-started.md) lists the providers and sets up data locations; the [arbfree guided walk](https://github.com/hansbuehler/openqdata/blob/main/docs/arbfree.md#guided-walk-fit-and-visualize) runs without any data.
 
 ## Building the SANOS benchmark data set, 2005–2025
 
@@ -23,7 +23,7 @@ This builds the SANOS fits with smoothness 0.1 to the full SPX option book for e
 
 **1. Configure access and storage.**
 
-- [WRDS access](https://github.com/hansbuehler/openqdata/blob/main/docs/connectors/widb.md#access) to OptionMetrics IvyDB US, with a `.pgpass` file, and `WRDS_USERNAME` set to your account name.
+- [WRDS access](https://github.com/hansbuehler/openqdata/blob/main/docs/widb/client.md#access) to OptionMetrics IvyDB US, with a `.pgpass` file, and `WRDS_USERNAME` set to your account name.
 - A data location with room for the data: set `OQ_DATA_ROOT`, or `root` in a [config file](https://github.com/hansbuehler/openqdata/blob/main/docs/getting-started.md#storage-locations).
 
 ```sh
@@ -44,7 +44,7 @@ python -m openqdata.widb.arbfree SPX --period 2005-01-03 2025-08-29 --population
     --timeout-seconds 1800 --timeout-seconds 3600 --timeout-seconds 7200 --workers 12 --threads 2
 ```
 
-The reduced set of at most 1,000 options per day (`--population flt`) fits in about 15 minutes. Smoothness `0` gives the linear surface and `0.25` a smoother one. The [batch command](https://github.com/hansbuehler/openqdata/blob/main/docs/widb-benchmark/pipeline.md#batch-command) documents every option.
+The reduced set of at most 1,000 options per day (`--population flt`) fits in about 15 minutes. Smoothness `0` gives the linear surface and `0.25` a smoother one. The [batch command](https://github.com/hansbuehler/openqdata/blob/main/docs/widb/pipeline.md#batch-command) documents every option.
 
 **4. Check your copy.** This compares the days found and, per day, the numbers of options and expiries fitted and the share of quotes within bid/ask with the published reference:
 
@@ -54,17 +54,16 @@ python -m openqdata.widb.verify SPX --population all --smoothness 0.1
 
 Option and expiry counts must match exactly. The share within bid/ask may differ slightly, since the solver's optimum depends on solver versions and thread counts; the default tolerance is one percentage point per day.
 
-**5. Use it.** [Reading the fits](https://github.com/hansbuehler/openqdata/blob/main/docs/connectors/widb.md#reading-the-benchmark-fits) shows how to load a day's surface and price with it.
+**5. Use it.** [Using the data](https://github.com/hansbuehler/openqdata/blob/main/docs/widb/index.md#using-the-data) shows how to load a day, plot fitted smiles against bid/ask, and evaluate the implied-volatility surface.
 
 ## Documentation
 
-- [Getting started](https://github.com/hansbuehler/openqdata/blob/main/docs/getting-started.md): installation, a first example, storage and credentials
-- [Caching, test mode and commands](https://github.com/hansbuehler/openqdata/blob/main/docs/caching.md)
-- [Data connectors](https://github.com/hansbuehler/openqdata/blob/main/docs/connectors/index.md)
-- [WIDB benchmark data](https://github.com/hansbuehler/openqdata/blob/main/docs/widb-benchmark/pipeline.md), [interpolation quality](https://github.com/hansbuehler/openqdata/blob/main/docs/widb-benchmark/fit-quality.md), [forwards and WRDS data issues](https://github.com/hansbuehler/openqdata/blob/main/docs/widb-benchmark/forwards.md) and [field reference](https://github.com/hansbuehler/openqdata/blob/main/docs/widb-benchmark/fields.md)
-- [The arbfree toolkit](https://github.com/hansbuehler/openqdata/blob/main/docs/arbfree.md)
-- [Glossary](https://github.com/hansbuehler/openqdata/blob/main/docs/glossary.md) and [notebooks](https://github.com/hansbuehler/openqdata/blob/main/docs/notebooks.md)
-- [Extension packages](https://github.com/hansbuehler/openqdata/blob/main/docs/extensions.md)
+- [Getting started](https://github.com/hansbuehler/openqdata/blob/main/docs/getting-started.md): data providers, installation, data locations
+- [Caching](https://github.com/hansbuehler/openqdata/blob/main/docs/caching.md) and [clients](https://github.com/hansbuehler/openqdata/blob/main/docs/connectors.md)
+- [Arbitrage-free surfaces: MkArbFree and SANOS](https://github.com/hansbuehler/openqdata/blob/main/docs/arbfree.md)
+- [WIDB: SANOS benchmark data](https://github.com/hansbuehler/openqdata/blob/main/docs/widb/index.md): [pipeline](https://github.com/hansbuehler/openqdata/blob/main/docs/widb/pipeline.md), [interpolation quality](https://github.com/hansbuehler/openqdata/blob/main/docs/widb/fit-quality.md), [forwards and WRDS data issues](https://github.com/hansbuehler/openqdata/blob/main/docs/widb/forwards.md), [field reference](https://github.com/hansbuehler/openqdata/blob/main/docs/widb/fields.md), [glossary](https://github.com/hansbuehler/openqdata/blob/main/docs/widb/glossary.md)
+- Other data sources: [Massive](https://github.com/hansbuehler/openqdata/blob/main/docs/massive/index.md), [Yahoo Finance](https://github.com/hansbuehler/openqdata/blob/main/docs/yahoo/index.md), [FRED](https://github.com/hansbuehler/openqdata/blob/main/docs/fred/index.md), [Cboe VIX](https://github.com/hansbuehler/openqdata/blob/main/docs/cboe/index.md)
+- [Notebooks](https://github.com/hansbuehler/openqdata/blob/main/docs/notebooks.md) and [extension packages](https://github.com/hansbuehler/openqdata/blob/main/docs/extensions.md)
 - [Development and testing](https://github.com/hansbuehler/openqdata/blob/main/docs/development.md), [releasing](https://github.com/hansbuehler/openqdata/blob/main/docs/releasing.md) and the [changelog](https://github.com/hansbuehler/openqdata/blob/main/CHANGELOG.md)
 
 ## Licensing and data

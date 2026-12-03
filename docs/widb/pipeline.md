@@ -1,8 +1,18 @@
-# WIDB benchmark data
+# WIDB pipeline
+
+**To get the data:** set `WRDS_USERNAME` (with a WRDS `.pgpass` file) and `OQ_DATA_ROOT`, then run
+
+```sh
+python -m openqdata.widb.day SPX --period 2005-01-03 2025-08-29 --workers 4         # download and clean
+python -m openqdata.widb.arbfree SPX --period 2005-01-03 2025-08-29 --smoothness 0.1 --workers 12 --threads 2   # fit
+python -m openqdata.widb.verify SPX --smoothness 0.1                                # check against the reference
+```
+
+[Download and build](index.md#download-and-build) has the details, [using the data](index.md#using-the-data) shows how to read and plot it. This page documents what the commands do.
 
 The WIDB benchmark data are **cleaned option quotes with an arbitrage-free interpolation**. For each day the pipeline produces:
 
-- **Cleaned quotes.** Daily [WIDB](../connectors/widb.md) option books with bad data removed, calls and puts paired, implied forwards estimated and expiries validated.
+- **Cleaned quotes.** Daily [WIDB](client.md) option books with bad data removed, calls and puts paired, implied forwards estimated and expiries validated.
 - **An arbitrage-free interpolation.** A linear or SANOS surface, fitted with the [arbfree toolkit](../arbfree.md), that stays inside bid/ask wherever possible and prices any strike and maturity without static arbitrage.
 
 Related pages: [interpolation quality](fit-quality.md), [forwards and WRDS data issues](forwards.md), [field reference](fields.md).
@@ -260,7 +270,7 @@ for eta in (0.0, 0.1, 0.25):
     print(eta, {"within_percent": 100 * (1 - result.pcnt_fit), "mean_excess": result.mean_err})
 ```
 
-`pcnt_fit` is the fraction of quotes **outside** bid/ask, despite its name. A model is saved with `to_dict()` and restored with `ArbFreePricer.from_dict()`; see [the toolkit](../arbfree.md#saving-and-reloading).
+`pcnt_fit` is the fraction of quotes **outside** bid/ask, despite its name. A model is saved with `to_dict()` and restored with `ArbFreePricer.from_dict()`; see [the toolkit](../arbfree.md#6-save-and-reload).
 
 ## Time series
 

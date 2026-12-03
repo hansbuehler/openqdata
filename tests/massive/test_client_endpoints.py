@@ -94,7 +94,7 @@ def test_trades_and_quotes_sorted_by_timestamp_then_sequence_in_new_york_time(cl
     trades = [dict(price=float(seq), size=1., sequence_number=seq, sip_timestamp=ts, conditions=[]) for ts, seq in keys]
     quotes = [dict(bid_price=float(seq), ask_price=seq + 1., bid_size=1., ask_size=1., sequence_number=seq, sip_timestamp=ts)
               for ts, seq in keys]
-    # Documented schema, docs/connectors/massive.md "Trade and quote schema".
+    # Documented schema, docs/massive/index.md "Trade and quote schema".
     documented = {
         'fetch_trades': (trades, {'ts_ns': pl.Datetime('ns', 'America/New_York'), 'price': pl.Float64, 'size': pl.Float64,
                                   'trade_code': pl.UInt32, 'sequence_number': pl.UInt64}),

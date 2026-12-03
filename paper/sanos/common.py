@@ -46,13 +46,22 @@ def output_dir(path: Path | None) -> Path:
 
 
 def load_day(d: date, *, live: bool, expiry_filter=None) -> pd.DataFrame:
-    """Return the cleaned and enriched WIDB day (the full book) for ``TICKER``."""
+    """
+    Return the cleaned and enriched WIDB day (the full book) for ``TICKER``.
+
+    With a non-default ``expiry_filter`` the day is enriched from the cached raw day without storing the result,
+    so no second cleaned data set is written.
+    """
     from cdxcore.verbose import Context
 
-    from openqdata.widb.day import ExpiryFilter, RawDayFilter, enrich_day
-    return enrich_day(TICKER, d, raw_day_filter=RawDayFilter(),
-                      expiry_filter=expiry_filter if expiry_filter is not None else ExpiryFilter(),
-                      override_cache_mode=None if live else "cacheonly", verbose=Context.quiet)
+    from openqdata.widb.day import ExpiryFilter, RawDayFilter, collect_raw_day, enrich_day
+    mode = None if live else "cacheonly"
+    if expiry_filter is None or expiry_filter == ExpiryFilter():
+        return enrich_day(TICKER, d, raw_day_filter=RawDayFilter(), expiry_filter=ExpiryFilter(),
+                          override_cache_mode=mode, verbose=Context.quiet)
+    raw = collect_raw_day(TICKER, d, RawDayFilter(), override_cache_mode=mode, verbose=Context.quiet)
+    return enrich_day(TICKER, d, raw_data=raw, raw_day_filter=RawDayFilter(), expiry_filter=expiry_filter,
+                      override_cache_mode="off", verbose=Context.quiet)
 
 
 @dataclass

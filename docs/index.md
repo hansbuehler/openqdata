@@ -2,45 +2,46 @@
 
 Data connectors and processing pipelines with simple, versioned caching, for academic research in quantitative finance. openqdata is not a trading system and provides no investment advice.
 
-**Start here:** [getting started](getting-started.md) (what you get, a first example without data, installation and data locations) → a [data connector](connectors/index.md) → [caching](caching.md) → [WIDB benchmark data](widb-benchmark/pipeline.md) → the reference pages. Terms are explained in the [glossary](glossary.md); examples by topic are in the [notebooks](notebooks.md). To change the code: [STYLE_GUIDE.md](https://github.com/hansbuehler/openqdata/blob/main/STYLE_GUIDE.md) and [development](development.md). AI agents: [AGENTS.md](https://github.com/hansbuehler/openqdata/blob/main/AGENTS.md).
+**Start here:** [getting started](getting-started.md) lists the data providers, installs the package and sets up data locations. Then:
+
+- **SANOS benchmark data for SPX options:** [WIDB](widb/index.md) shows how to download and build the data, check your copy and use it.
+- **Fitting arbitrage-free surfaces to your own quotes:** [MkArbFree and SANOS](arbfree.md), with a guided walk that runs offline.
+- **A data provider:** [Massive](massive/index.md), [Yahoo Finance](yahoo/index.md), [FRED](fred/index.md), [Cboe VIX](cboe/index.md); [clients](connectors.md) describes what all clients share.
+
+[Caching](caching.md) explains how results are stored and reused; [notebooks](notebooks.md) has examples by topic. To change the code: [STYLE_GUIDE.md](https://github.com/hansbuehler/openqdata/blob/main/STYLE_GUIDE.md) and [development](development.md). AI agents: [AGENTS.md](https://github.com/hansbuehler/openqdata/blob/main/AGENTS.md).
 
 ```{toctree}
 :maxdepth: 2
-:caption: Using openqdata
+:caption: General
 
 getting-started
-glossary
 caching
+connectors
+arbfree
 notebooks
 ```
 
 ```{toctree}
 :maxdepth: 2
-:caption: Data connectors
+:caption: WIDB: SANOS benchmark data
 
-connectors/index
-connectors/widb
-connectors/massive
-connectors/yahoo
-connectors/fred
-connectors/vixdata
+widb/index
+widb/pipeline
+widb/fit-quality
+widb/forwards
+widb/fields
+widb/glossary
+widb/client
 ```
 
 ```{toctree}
-:maxdepth: 2
-:caption: WIDB benchmark data
+:maxdepth: 1
+:caption: Other data sources
 
-widb-benchmark/pipeline
-widb-benchmark/fit-quality
-widb-benchmark/forwards
-widb-benchmark/fields
-```
-
-```{toctree}
-:maxdepth: 2
-:caption: Numerical toolkit
-
-arbfree
+massive/index
+yahoo/index
+fred/index
+cboe/index
 ```
 
 ```{toctree}
