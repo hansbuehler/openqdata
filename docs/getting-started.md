@@ -7,7 +7,7 @@ openqdata gives you code, not data. It downloads market data from providers you 
 | Provider | Data | Access | Credentials | openqdata |
 |---|---|---|---|---|
 | [WRDS](https://wrds-www.wharton.upenn.edu/) [OptionMetrics IvyDB US](https://optionmetrics.com/) | US option quotes, forwards, zero curves; the source of the SANOS benchmark data | Institutional subscription | `WRDS_USERNAME` and a `.pgpass` file | [WIDB](widb/index.md) |
-| [Massive](https://massive.com/) | Stock and option trades, quotes, bars, contracts, corporate actions | Account; the plan decides which data | `MASSIVE_TOKEN` | [Massive](massive/index.md) |
+| [Massive](https://massive.com/) | Stock and option trades, quotes, bars, contracts, corporate actions | Account | `MASSIVE_TOKEN` | [Massive](massive/index.md) |
 | [Yahoo Finance](https://finance.yahoo.com/) | Price history, dividends, splits, earnings dates | Free | none | [Yahoo Finance](yahoo/index.md) |
 | [FRED](https://fred.stlouisfed.org/) | SOFR, EFFR and short Treasury rates | Free API key | `FRED_API_KEY` | [FRED](fred/index.md) |
 | [Cboe](https://www.cboe.com/tradable_products/vix/) | Official daily VIX history | Free | none | [Cboe VIX](cboe/index.md) |

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `matplotlib` is a regular dependency; the `plot` extra is removed.
 - `python -m openqdata.widb.verify` checks a local copy of the WIDB benchmark fits against published reference counts (days fitted; per day options, expiries and quotes outside bid/ask), shipped with the package for SPX, both option sets and the three smoothness levels.
 - Documentation reorganized by data source: generic pages at the top of `docs/` (getting started with the list of providers, caching, clients, arbitrage-free surfaces), one directory per source (`widb/`, `massive/`, `yahoo/`, `fred/`, `cboe/`). The WIDB page starts with downloading, building and checking the benchmark data and shows how to read and plot it. The arbitrage-free surfaces page has a guided walk with figures, executed by the tests, and notes on implementation and speed.
 - SANOS paper scripts: results of a current run, including the 1249-DTE expiry rebuilt from the cached raw day.

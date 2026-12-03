@@ -1,6 +1,6 @@
 # Massive
 
-`openqdata.massive` wraps the [Massive](https://massive.com) REST API for stock and option trades, quotes, bars, contracts and corporate actions. Which data you can download depends on your Massive plan. Option tickers carry the `O:` prefix, for example `O:SPY240624C00462000`.
+`openqdata.massive` wraps the [Massive](https://massive.com) REST API for stock and option trades, quotes, bars, contracts and corporate actions. Option tickers carry the `O:` prefix, for example `O:SPY240624C00462000`.
 
 ```python
 from datetime import date

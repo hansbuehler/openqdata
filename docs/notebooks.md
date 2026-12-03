@@ -22,4 +22,4 @@ Example notebooks live next to the code they use, under `src/openqdata/<module>/
 | `yahoo/notebooks/viz_spot.ipynb` | Daily closes of the S&P 500 | Yahoo (downloads) |
 | `yahoo/notebooks/viz_history.ipynb` | Prices, dividends and splits since 1980 | Yahoo (downloads) |
 
-Run them from a clone with the package installed (`pip install -e '.[test,plot]'`) and your [data locations and credentials](getting-started.md) configured.
+Run them from a clone with the package installed (`pip install -e '.[test]'`) and your [data locations and credentials](getting-started.md) configured.
