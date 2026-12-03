@@ -20,4 +20,4 @@
 | **Reweighting** | Repeating a surface fit with per-quote weights to raise the number of quotes within bid/ask; see [the toolkit](arbfree.md#reweighting). |
 | **`fit_config(smoothness)`** | The fitter configuration of the WIDB benchmark data at a smoothness. Stored fits can only be read with it. |
 | **Cache mode** | How a cached function treats stored results: `on` reads or computes, `cacheonly` only reads; see [caching](caching.md). |
-| **Licensed data** | WRDS/OptionMetrics observations and everything derived from them. They stay in your data locations and never in Git. |
+| **Licensed data** | Data from any provider (WRDS/OptionMetrics, Massive, Yahoo Finance, FRED, Cboe) and the caches built from them. They stay in your data locations and never in Git. |

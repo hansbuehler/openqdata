@@ -1,6 +1,6 @@
 # Development
 
-openqdata is research software for academic use. Contributions follow [STYLE_GUIDE.md](https://github.com/hansbuehler/openqdata/blob/main/STYLE_GUIDE.md): correct measures, units and timing conventions come first, and every cache-affecting change bumps its `@version`.
+openqdata is research software for academic use. Contributions follow [STYLE_GUIDE.md](https://github.com/hansbuehler/openqdata/blob/main/STYLE_GUIDE.md): correct prices, units and dates come first, and every cache-affecting change bumps its `@version`.
 
 ## Offline tests
 
