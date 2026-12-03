@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - The WIDB pipeline's defaults (`mk_arb_free_day`, `arb_free_model_day`, `filter_options_day`, `TimeSeriesDefinition`, fit statistics) are the benchmark linear fit `fit_config(0)`, so a default call reads the stored data instead of computing a second data set. The reduced set is always selected from that fit.
 - `fitstats` takes `--population`.
