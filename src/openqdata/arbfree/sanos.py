@@ -109,8 +109,7 @@ class SanosFitter:
         
         Returns
         -------
-        Extended market: ``dict``
-           See above.
+        Fitted model: :class:`SanosPricer`
         """
         def message(with_cols : bool = True) -> str:
             if message_context is None:

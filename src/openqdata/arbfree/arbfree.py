@@ -236,7 +236,8 @@ class ArbFreePricer(PrettyObject):
         per_expiry = mode=="expiry" if not mode is None else ( self.fitsX is None )
         verify_inp( per_expiry or not self.fitsX is None, f"Cannot use 'mode' \"surface\" since no surface fit is available")
         
-        strikes = np.asarray(strikes) if not isinstance(strikes, (int,float,np.number)) else np.array([float(strikes)])
+        # prices are written into arrays shaped like the strikes: integer strikes would truncate them
+        strikes = np.asarray(strikes, dtype=np.result_type(np.asarray(strikes).dtype, np.float64)) if not isinstance(strikes, (int,float,np.number)) else np.array([float(strikes)])
 
         def x_price( expiry, strikes, and_vols ):
             verify_inp( isinstance( expiry, (float, int, np.number)) and expiry>=0, lambda : f"Expected 'expiry' to be a non-negative number, but found {str(expiry)}")

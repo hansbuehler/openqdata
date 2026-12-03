@@ -27,7 +27,6 @@ dependencies = [
 Repository = "https://github.com/hansbuehler/openqdata"
 
 [project.optional-dependencies]
-jax = ["jax"]
 test = ["pytest>=8.2", "ruff", "build"]
 docs = ["sphinx>=8", "myst-parser"]
 plot = ["matplotlib"]

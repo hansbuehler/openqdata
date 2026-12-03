@@ -10,7 +10,7 @@ PYTHONDONTWRITEBYTECODE=1 python -m pytest -q -p no:cacheprovider
 
 The suite forces `OQ_DATA_TEST_MODE=1`, reads fixtures from `tests/stored_data`, blocks network access, and writes caches only beneath pytest's temporary directory. Its inputs are synthetic: `tests/stored_data/synthetic_widb.py` builds WIDB-shaped markets from an independent Black–Scholes formula, and `synthetic_massive.py` builds Massive payloads. Provider retrieval is replaced; cleaning, fitting, filtering and packing run normally.
 
-CI runs the suite on Python 3.12, 3.13 and 3.14 (`.github/workflows/tests.yml`), and the import order with `ruff check --select I src tests`. Optional JAX is tested separately.
+CI runs the suite on Python 3.12, 3.13 and 3.14 (`.github/workflows/tests.yml`), and the import order with `ruff check --select I src tests`.
 
 To add a test: put it under `tests/<subpackage>/test_*.py`, build its inputs from the synthetic generators or small arrays, and never read licensed data or a network resource.
 
@@ -26,8 +26,10 @@ PYTHONDONTWRITEBYTECODE=1 python -m pytest -q -p no:cacheprovider tests/widb tes
 
 ```sh
 python -m pip install -e '.[docs]'
-sphinx-build docs /path/outside/git/docs-html
+sphinx-build -W --keep-going docs /path/outside/git/docs-html
 ```
+
+CI builds the documentation the same way and fails on any warning. `tests/test_docs_examples.py` runs the offline example of the getting-started page.
 
 ### Commit hook
 

@@ -14,6 +14,9 @@
 - WIDB fits: HiGHS runs first and Clarabel second. A day fit fails, and is not stored, if no point satisfies the constraints or fewer than 25% of quotes are within bid/ask.
 - Fit statistics (`openqdata.widb.fitstats`) evaluate every model on the full book and on the reduced set and report the two separately.
 - Documentation: rewritten pipeline and interpolation-quality pages with SPX results for 2005–2025; new page on forwards, discount factors and WRDS data issues; `call_bid` / `call_ask` are the recommended market quotes.
+- Removed: the experimental JAX backend (`openqdata.jax`, `openqdata.arbfree.sanos_jax`) and the `jax` extra. Nothing used it.
+- Fixed: `ArbFreePricer.price` truncated prices to integers when given integer strikes; `are_broadcastable` accepted shapes NumPy cannot broadcast.
+- Documentation: getting started opens with what the package provides and a first example without data (executed by the tests); new glossary and notebook index with each notebook's prerequisites; FRED example and zero-rate handling corrected; Sphinx math enabled; CI builds the documentation strictly.
 - Removed: the `--no-arb-mode` batch option, `ArbFreePricer.atm_volatilities`, `SanosLPSolver.simplex_strategy`, `openqdata.utils.testing`, and unused quantile fields of the market-fit result.
 
 ## 0.2.0

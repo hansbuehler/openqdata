@@ -13,6 +13,9 @@ def test_numpy_backbone_scalar_helpers() -> None:
     assert np.allclose(relu(values), np.asarray([0.0, 0.0, 1.0]))
     assert are_broadcastable((3, 1), (1, 4))
     assert not are_broadcastable((2, 3), (4, 3))
+    # NumPy rules: shapes align from the right, missing leading dimensions count as 1
+    assert are_broadcastable((3,), (2, 3)) and are_broadcastable((), (2, 3))
+    assert not are_broadcastable((1,), (2,), (3,))
 
 def test_numpy_backbone_array_roundtrip_and_verify() -> None:
     backbone = BackboneNumpy()

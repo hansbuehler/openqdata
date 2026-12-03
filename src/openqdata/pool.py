@@ -21,10 +21,9 @@ The main purpose is to support functions which may use pools as different levels
         pool = pool_config.pool()
         ..
 
-** :mod:joblib: memory leak detection **
-
-In this project we turned on the rather aggressive memory leak detection of :mod:joblib: 
-which is described `here <https://joblib.readthedocs.io/en/latest/generated/joblib.Parallel.html>`__.
+**Memory leak detection.** The aggressive memory leak enforcement of the worker pool (see
+`joblib <https://joblib.readthedocs.io/en/latest/generated/joblib.Parallel.html>`__) is switched off: it restarts
+workers too often for long fits.
 """
 
 from __future__ import annotations

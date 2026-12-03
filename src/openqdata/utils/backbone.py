@@ -27,15 +27,10 @@ class Backbone(object):
     def are_broadcastable(*shapes) -> bool:
         """ Check if ``shapes`` are broadcastable according to numpy broadcasting rules. """
 
-        if len(shapes) <= 1:
-            return True
-        shape1 = shapes[0]
-        for shape2 in shapes[1:]:
-            if len(shape1) != len(shape2):
-                return False   
-            for x1, x2 in zip(shape1, shape2, strict=True):
-                if x1 != x2 and x1 != 1 and x2 != 1:
-                    return False
+        try:
+            nnp.broadcast_shapes(*shapes)
+        except ValueError:
+            return False
         return True
 
     BS_EPS = 1E-10

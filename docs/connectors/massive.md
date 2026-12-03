@@ -135,7 +135,7 @@ contracts = filter_contracts_between(
 | Filter | Meaning |
 |---|---|
 | `max_dte` | Maximum business days to expiry. |
-| `max_mns` | Maximum absolute normalized strike, $\lvert \log(K/S_\mathrm{prev}) \rvert / (0.1\sqrt{T})$ with about one hour of regularization (`NMS`, 1/8 of a business day). $S_\mathrm{prev}$ is the previous close adjusted to today's unadjusted price. `max_mns5` applies the same bound with five-day regularization (`NMS5`). |
+| `max_mns` | Maximum absolute normalized strike, $\lvert \log(K/S_\mathrm{prev}) \rvert / (\log(1.1)\sqrt{T})$ with about one hour of regularization (`NMS`, 1/8 of a business day). $S_\mathrm{prev}$ is the previous close adjusted to today's unadjusted price. `max_mns5` applies the same bound with five-day regularization (`NMS5`). |
 | `min_opt_vol_k` | Minimum previous-day cash volume, in thousands of USD. |
 
 `filter_contracts` returns every listed contract with a `reject_code`; `REJECTED.USED` marks the selected ones. It checks today's quote availability, and `drop_no_trades_today=False` keeps options that were quoted but not traded.

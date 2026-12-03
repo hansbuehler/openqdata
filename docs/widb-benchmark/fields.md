@@ -6,7 +6,7 @@ This page describes the [WIDB benchmark data](pipeline.md): the daily rows, whic
 
 The raw, enriched and fitted schemas are cumulative. The declarations in [day.py](../../src/openqdata/widb/day.py) (`SCHEMA_RAW_DAY`, `SCHEMA_ENRICHED_DAY`) and [arbfree.py](../../src/openqdata/widb/arbfree.py) (`SCHEMA_ARB_FREE_DAY_EXPIRY`, `SCHEMA_ARB_FREE_DAY_SURFACE`) define the column names and dtypes. Unless noted otherwise, numerical row fields are `float32`; identifiers are `int32`, flags are Boolean, dates are stored as `datetime64[ms]`, and ticker/symbol fields are strings represented by pandas object columns.
 
-### Identity, dates and market references
+## Identity, dates and market references
 
 | Field | Meaning and units |
 | --- | --- |
@@ -25,7 +25,7 @@ The raw, enriched and fitted schemas are cumulative. The declarations in [day.py
 | `nms` | Fixed-scale normalized log-moneyness, `NMS5.to_nms(strike/fwd, tte_y)`, using scale `log(1.1)` and five-business-day regularization. |
 | `nms_atm` | The same NMS5 transformation using the expiry's interpolated ATM quote volatility in its maturity-dependent term. This is the eligibility-window field; the count cap ranks by `abs(nms)`. |
 
-### Original quotes and liquidity
+## Original quotes and liquidity
 
 | Field | Meaning and units |
 | --- | --- |
@@ -38,7 +38,7 @@ The raw, enriched and fitted schemas are cumulative. The declarations in [day.py
 
 These original quotes remain licensed observations. Keeping them alongside the fit does not mean they are all active in the fitting objective. In particular, the selected dataset omits unselected rows, and the internal fitter can mask strikes. The cleaning is documented in the [pipeline](pipeline.md#1-cleaning-rawdayfilter-and-collect_raw_day).
 
-### Call quotes and normalized fitting coordinates
+## Call quotes and normalized fitting coordinates
 
 Let `F = fwd`, `D = df`, and `k = strike/F`. A normalized call price is `c = C/(D*F)`. The `pure_*` fields always use these forward-normalized, undiscounted coordinates.
 
@@ -56,7 +56,7 @@ Let `F = fwd`, `D = df`, and `k = strike/F`. A normalized call price is `c = C/(
 
 The call quote's midpoint lies halfway between the higher call-equivalent bid and lower call-equivalent ask; its spread is the smaller original call/put spread. It need not be the actual intersection of the two quote intervals. See [forwards and WRDS data issues](forwards.md) for how often the two markets of a row do not overlap.
 
-### Fitted row fields
+## Fitted row fields
 
 | Field | Meaning and units |
 | --- | --- |
@@ -74,7 +74,7 @@ Generic `filter_options_day` output can additionally apply `OptionsFilter(normal
 
 Packed time series add `is_valid` to distinguish real rows from padded slots. It is a packing mask, separate from `mask_arb_free`. Per-day fit statistics are cached with the model; see [fit statistics](#fit-statistics).
 
-### Fit statistics
+## Fit statistics
 
 Each stored day fit carries a dictionary `stats`, read with `arb_free_model_day(...)["stats"]` (full book) or `fit_sanos_model_day(...)["stats"]` (reduced set). Statistics are computed on every input quote of the fitted set, masked strikes included.
 
@@ -90,7 +90,7 @@ Each stored day fit carries a dictionary `stats`, read with `arb_free_model_day(
 
 Fits stored before `num_surface_fits`, `within_first_fit` and `within_kept_fit` were added do not have them.
 
-### Saved model parameters
+## Saved model parameters
 
 A saved model is `ArbFreePricer.to_dict()`, cached per day by `arb_free_model_day` (`all`) and `fit_sanos_model_day` (`flt`). Reload it with `ArbFreePricer.from_dict` (see [the toolkit](../arbfree.md#saving-and-reloading)); optional fields are encoded for HDF5 and should not be interpreted by reading sentinel strings directly. The model uses normalized strikes and prices; join its maturities to the daily rows to recover the corresponding expiry dates, forwards and discount factors.
 
