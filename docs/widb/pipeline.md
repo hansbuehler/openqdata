@@ -4,7 +4,8 @@
 
 ```sh
 python -m openqdata.widb.day SPX --period 2005-01-03 2025-08-29 --workers 4         # download and clean
-python -m openqdata.widb.arbfree SPX --period 2005-01-03 2025-08-29 --smoothness 0.1 --workers 12 --threads 2   # fit
+python -m openqdata.widb.arbfree SPX --period 2005-01-03 2025-08-29 --smoothness 0.1 \
+    --timeout-seconds 1800 --timeout-seconds 3600 --timeout-seconds 7200 --workers 12 --threads 2   # fit
 python -m openqdata.widb.verify SPX --smoothness 0.1                                # check against the reference
 ```
 

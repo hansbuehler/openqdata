@@ -7,6 +7,8 @@
 
 The VIX history is not option-quote data, and it does not replace an option surface.
 
+**Access:** no account or credentials. [Configure the storage locations](../getting-started.md#storage-locations); the example below then downloads the history once and checks access.
+
 ```python
 from openqdata.vixdata import CboeClient
 

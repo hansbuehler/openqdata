@@ -19,13 +19,35 @@ All three are linear constraints, so finding a surface inside the bid/ask spread
 
 All inputs use forward-normalized, undiscounted coordinates: the strike is `k = K/F` and the call price is `c = C/(DF·F)`. Maturities are year fractions.
 
+## Your own quotes
+
+`MkArbFree(...)(expiries, strikes, bids, asks)` expects:
+
+- `expiries`: maturities in years, positive and strictly increasing;
+- `strikes`, `bids`, `asks`: one array per expiry, of equal length; strikes positive and strictly increasing;
+- all values finite and every ask above its bid. Invalid input raises `ValueError` before any fitting.
+
+Only **calls** are fitted, in normalized coordinates: `k = K/F` and `c = C/(DF·F)`, with `F` the forward and `DF` the discount factor to the expiry. A put quote converts by put-call parity: `c = P/(DF·F) + 1 − k`. If you have calls and puts at the same strikes, parity also gives `F` and `DF`; [forwards and discount factors](widb/forwards.md) shows how the WIDB pipeline does it, including the data problems to expect.
+
+The SANOS kernel scales with each expiry's at-the-money volatility. By default it is estimated from the quotes; pass `vols=` (one value per expiry, or a single float) to set it.
+
+**Settings to start from.** The defaults of `MkArbFree` are generic. The settings used for the SPX benchmark data are a good start for liquid index options: `openqdata.widb.arbfree.fit_config(smoothness)` returns them, and it needs no WRDS access.
+
+| Smoothness | `mid_fit_weight` | Reweighting | Why |
+|---|---:|---|---|
+| linear | 1 | none | The linear surface reaches nearly every arbitrage-free quote anyway; fitting the mids is fastest. |
+| 0.1 | 0.01 | up to 4 fits, until 90% are within | Fits to the bid/ask, the best share within bid/ask. |
+| 0.25 | 1 | up to 4 fits, until 75% are within | Mid fit is faster; reweighting recovers quotes the smoother surface misses. |
+
+Smaller smoothness follows the quotes more closely; larger smoothness gives a smoother density and misses more quotes. 0.06 to 0.25 is the range used in the [SANOS paper](https://arxiv.org/abs/2601.11209).
+
 ## Classes
 
 | Object | Role |
 |---|---|
 | `arbfree.MkArbFree` | Frozen configuration and fitter. Calling it with `expiries, strikes, bids, asks` returns an `ArbFreePricer`. |
-| `arbfree.ArbFreePricer` | The fitted surface: `price(...)`, `compute_market_fit(...)`, `interpolate_atm_vols(...)`, `to_dict()` / `from_dict()`. |
-| `sanos.SanosFitter`, `sanos_tools.SanosPricer` | Stand-alone SANOS fitter and pricer on a fixed model grid. |
+| `arbfree.ArbFreePricer` | The fitted surface. `price(t, k, mode=...)` prices with the final surface (`"surface"`, the default when there is one) or with the separate per-expiry fits (`"expiry"`, no calendar condition between them). `compute_market_fit(...)` measures the fit, `interpolate_atm_vols(t)` returns the reference ATM volatilities that scale the kernel (not the fitted ATM volatilities), `to_dict()` / `from_dict()` save and restore. |
+| `sanos.SanosFitter`, `sanos_tools.SanosPricer` | Lower-level SANOS fit of mid prices on a model strike grid you supply, without bid/ask handling, masking or reweighting. Use `MkArbFree` unless you need control of the grid. |
 | `sanos_tools.SanosLPSolver` | LP backend with time limits and density repair. It runs HiGHS (simplex for linear fits, interior point for smooth surfaces) and falls back to Clarabel if HiGHS returns no usable point. An early-stopped iterate is accepted only when it verifiably satisfies every constraint. |
 | `tridiag.solve_sanos_tridiagonal` | Banded solver for SANOS transition operators. |
 
@@ -198,7 +220,7 @@ A fit runs in four steps:
 
 [HiGHS](https://highs.dev/) solves the programs, with the simplex method for linear fits and the interior-point method for smooth ones; [Clarabel](https://clarabel.org/) is the fallback. Problems are passed through [CVXPY](https://www.cvxpy.org/).
 
-The cost grows with the number of quotes and expiries and with the smoothness. Typical times on one core:
+The cost grows with the number of quotes and expiries and with the smoothness. Typical solver times:
 
 | Problem | Linear | SANOS 0.1 | SANOS 0.25 |
 |---|---:|---:|---:|
@@ -206,6 +228,6 @@ The cost grows with the number of quotes and expiries and with the smoothness. T
 | SPX reduced set, about 570 quotes (median day) | 0.2 s | 0.9 s | 0.5 s |
 | SPX full book, about 1,500 quotes (median day) | 1.3 s | 26 s | 4.3 s |
 
-The SPX rows are medians over 2005–2025 from the [benchmark fits](widb/fit-quality.md#run-time), with two threads per fit. Full books of 2024–2025 have about 10,000 quotes and take 25 to 45 minutes at smoothness 0.1. To keep fits fast, fit fewer quotes: the WIDB reduced set keeps at most 1,000 liquid options near the money, and its fits are as good on those quotes as the full-book fits.
+The walk ran with the default thread settings on one machine. The SPX rows are medians over 2005–2025 from the [benchmark fits](widb/fit-quality.md#run-time), with two threads per fit. Full books of 2024–2025 have about 10,000 quotes and take 25 to 45 minutes at smoothness 0.1. To keep fits fast, fit fewer quotes: the WIDB reduced set keeps at most 1,000 liquid options near the money, and its fits are as good on those quotes as the full-book fits.
 
 `timeout_seconds` bounds each solver call. An early-stopped solution is accepted only if it satisfies every constraint, so a fit is either arbitrage-free or fails.

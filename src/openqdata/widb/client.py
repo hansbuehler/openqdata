@@ -2,15 +2,16 @@
 WIDB connection and OptionMetrics query helpers
 ===============================================
 
-Wraps the ``wrds`` Python library to execute SQL queries against
-the OptionMetrics (IvyDB) dataset into a :class:`openqdata.widb.WIDBClient` class
-which provides access via the following functions:
+Queries OptionMetrics IvyDB US on WRDS (through the ``wrds`` library on Python 3.12/3.13 and a small SQLAlchemy
+transport on 3.14) with a :class:`openqdata.widb.WIDBClient`:
 
 * :meth:`openqdata.widb.WIDBClient.lookup_secid(ticker)`: look up the OptionMetrics secid for a given ticker symbol.
 * :meth:`openqdata.widb.WIDBClient.zero_curve(date)`: fetch the zero-coupon yield curve for a given date.
 * :meth:`openqdata.widb.WIDBClient.spot_price(secid, date)`: fetch the spot price of the underlying for a given secid and date.
-* :meth:`openqdata.widb.WIDBClient.option_prices(secid, date)`: fetch raw option price records for a given secid and date.
-* :meth:`openqdata.widb.WIDBClient.forward_prices(secid, date)`: fetch forward prices for a given secid and date
+* :meth:`openqdata.widb.WIDBClient.options(secid, date)`: fetch raw option quotes for a given secid and date.
+* :meth:`openqdata.widb.WIDBClient.forwards(secid, date)`: fetch OptionMetrics forward prices for a given secid and date.
+
+Command line: ``python -m openqdata.widb WIDBClient.lookup_secid --params '{"ticker": "SPX"}'``.
 """
 
 from __future__ import annotations

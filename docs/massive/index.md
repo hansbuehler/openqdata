@@ -1,13 +1,13 @@
 # Massive
 
-`openqdata.massive` wraps the [Massive](https://massive.com) REST API for stock and option trades, quotes, bars, contracts and corporate actions.
+`openqdata.massive` wraps the [Massive](https://massive.com) REST API for stock and option trades, quotes, bars, contracts and corporate actions. Which data you can download depends on your Massive plan. Option tickers carry the `O:` prefix, for example `O:SPY240624C00462000`.
 
 ```python
 from datetime import date
 from openqdata.massive import MassiveClient
 
 client = MassiveClient()
-bars = client.fetch_bars("AAPL", date(2020, 1, 1), date(2020, 1, 15), adjusted=False, timespan="second")
+summary = client.fetch_day_summary("AAPL", date(2024, 6, 17), adjusted=True)     # open, close, volume of one day
 ```
 
 ## Access
@@ -85,7 +85,7 @@ regular = trades.filter((pl.col("trade_code") & int(NORMAL_TRADE_EXCLUDE_FLAGS))
 closing = trades.filter((pl.col("trade_code") & int(ConditionFlag.CLOSING_PRINT)) != 0)
 ```
 
-`filter_valid_quotes(ticker, d)` returns the quote tape restricted to the session, with invalid timestamps, prices or sizes and crossed or locked markets removed.
+`openqdata.massive.processing.filter_valid_quotes(ticker, d)` returns the quote tape restricted to the session, with invalid timestamps, prices or sizes and crossed or locked markets removed.
 
 ## Trades, quotes and conditions
 

@@ -46,7 +46,7 @@ Processing modules and client modules can be run from the command line:
 ```sh
 python -m openqdata.fred.rates --help
 python -m openqdata.widb.day --help
-python -m openqdata.massive.client --help
+python -m openqdata.massive --help
 ```
 
 Public functions take keyword arguments as JSON through `--params`. Client methods are invoked as `Client.method`, with optional constructor arguments in `--init-params`. Credential helpers are never exposed. Dates are ISO strings.

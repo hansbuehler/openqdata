@@ -7,7 +7,7 @@ A simple client wrapper for the `www.massive.com <https://www.massive.com>`_ API
 Access
 ======
 
-You will require a `massive.com token <https://www.massive.com/docs/rest/authentication>`_ to access the data.
+You will require a `massive.com token <https://massive.com/docs/rest/quickstart>`_ to access the data.
 Set the token in the ``MASSIVE_TOKEN`` environment variable, e.g. by adding the following line to your ``~/.bashrc`` or ``~/.zshrc`` file:
 
 .. code-block:: bash
@@ -19,8 +19,8 @@ Once installed, use is straightforward, e.g. to fetch trades and quotes for Appl
     from openqdata.massive import MassiveClient
     client = MassiveClient()
 
-    trades = client.fetch_trades("AAPL230616C00150000", date(2023,6,16))
-    quotes = client.fetch_quotes("AAPL230616C00150000", date(2023,6,16))
+    trades = client.fetch_trades("O:AAPL230616C00150000", date(2023,6,16))
+    quotes = client.fetch_quotes("O:AAPL230616C00150000", date(2023,6,16))
     ...
 """
 
@@ -69,8 +69,8 @@ class MassiveClient(object):
         from openqdata.massive import MassiveClient
         client = MassiveClient()
 
-        trades = client.fetch_trades("AAPL230616C00150000", date(2023,6,16))
-        quotes = client.fetch_quotes("AAPL230616C00150000", date(2023,6,16))
+        trades = client.fetch_trades("O:AAPL230616C00150000", date(2023,6,16))
+        quotes = client.fetch_quotes("O:AAPL230616C00150000", date(2023,6,16))
 
     **Temporary Caching**
 
@@ -341,7 +341,7 @@ class MassiveClient(object):
         Parameters
         ----------
         ticker : str
-            Ticker symbol, e.g. "AAPL230616C00150000" for Apple 150 call expiring on 2023-06-16.
+            Ticker symbol, e.g. "O:AAPL230616C00150000" for Apple 150 call expiring on 2023-06-16.
         d : date
             Date for which to fetch trades.
 
@@ -421,7 +421,7 @@ class MassiveClient(object):
         Parameters
         ----------
         ticker : str
-            Ticker symbol, e.g. "AAPL230616C00150000" for Apple 150 call expiring on 2023-06-16.
+            Ticker symbol, e.g. "O:AAPL230616C00150000" for Apple 150 call expiring on 2023-06-16.
         d : date
             Date for which to fetch quotes.
 
@@ -597,7 +597,7 @@ class MassiveClient(object):
         Parameters
         ----------
         ticker : str
-            Ticker symbol, e.g. "AAPL230616C00150000" for Apple 150 call expiring on 2023-06-16.
+            Ticker symbol, e.g. "O:AAPL230616C00150000" for Apple 150 call expiring on 2023-06-16.
         d : date
             Date for which to fetch open/close/volume.
         adjusted : bool
@@ -727,7 +727,7 @@ class MassiveClient(object):
         Parameters
         ----------
         opt_ticker : str
-            Option ticker symbol, e.g. "AAPL230616C00150000" for Apple 150 call expiring on 2023-06-16.
+            Option ticker symbol, e.g. "O:AAPL230616C00150000" for Apple 150 call expiring on 2023-06-16.
         as_of : :class:`datetime.date` | None, default None
             If not None, fetch the contract overview as of this date. Otherwise, fetch the latest.
 
@@ -856,7 +856,7 @@ class MassiveClient(object):
         Parameters
         ----------
         ticker : str
-            Ticker symbol, e.g. "AAPL230616C00150000" for Apple 150 call expiring on 2023-06-16.
+            Ticker symbol, e.g. "O:AAPL230616C00150000" for Apple 150 call expiring on 2023-06-16.
 
         Returns
         -------

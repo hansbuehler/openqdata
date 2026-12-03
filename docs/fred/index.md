@@ -1,6 +1,13 @@
 # FRED
 
-`openqdata.fred` downloads short-term US rates from [FRED](https://fred.stlouisfed.org). Set `FRED_API_KEY` to a [FRED API key](https://fred.stlouisfed.org/docs/api/api_key.html).
+`openqdata.fred` downloads short-term US rates from [FRED](https://fred.stlouisfed.org).
+
+**Access:**
+
+1. [Configure the storage locations](../getting-started.md#storage-locations).
+2. Request a free [FRED API key](https://fred.stlouisfed.org/docs/api/api_key.html).
+3. Set `FRED_API_KEY` to it.
+4. Check access with the example below.
 
 ```python
 from datetime import date

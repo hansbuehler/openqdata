@@ -52,7 +52,7 @@ The vendor `wrds` SDK pins a pandas release that does not work on Python 3.14. O
 | `options(secid, date)` | Raw option quotes for one security and date. |
 | `spot_price(secid, date)` | Underlying close. |
 | `forwards(secid, date)` | OptionMetrics forward prices. |
-| `zero_curve(date)` | USD zero-coupon curve. Use `interpolate_zero_curve(curve, days)` for discount factors at given expiries. |
+| `zero_curve(date)` | USD zero-coupon curve. The module function `openqdata.widb.interpolate_zero_curve(curve, days)` gives discount factors at given expiries. |
 
 Every fetch is cached in the `widb` raw location, so later stages run from local copies. See the [IvyDB reference manual](https://wrds-www.wharton.upenn.edu/documents/1995/IvyDB_US_v6.0_Reference_Manual.pdf) for table definitions.
 

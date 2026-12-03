@@ -218,7 +218,7 @@ class ArbFreePricer(PrettyObject):
             
             * If ``expiries`` is a float, all strikes are evaluated at that expiry.
             * If ``expiries`` is a 1D array of shape ``(N,)``, then ``strikes`` must also be a 1D array of shape ``(N,)``, and the function will price each strike at their respective expiry.
-            * If ``expiries`` is a 2D array of shape ``(M,1)``, then ``strikes`` must be a 2D array of shape ``(1,N)``, and the function will price each strike at each expiry, returning an array of shape ``(M,N)``.
+            * If ``expiries`` is a 2D array of shape ``(M,1)``, then ``strikes`` must be a 2D array of shape ``(1,N)`` (the same strikes at every expiry) or ``(M,N)`` (one row of strikes per expiry), and the function returns an array of shape ``(M,N)``.
 
         strikes : float | :class:`np.ndarray`
             The strikes to price at. The shape of this array must be compatible with the shape of ``expiries`` as described above.

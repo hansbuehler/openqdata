@@ -1045,11 +1045,11 @@ from openqdata.widb import _cli_defaults
 
 @click.command()
 @click.argument("tickers", nargs=-1, required=True)
-@click.option("--period",nargs=2, type=click.DateTime(formats=["%Y-%m-%d"]), default=_cli_defaults.period, metavar="START END", help="Period YYYY-MM-DD YYYY-MM-DD")
+@click.option("--period",nargs=2, type=click.DateTime(formats=["%Y-%m-%d"]), default=_cli_defaults.period, metavar="START END", help="Period YYYY-MM-DD YYYY-MM-DD", show_default=True)
 @click.option('--exclude-halfdays', 'exclude_halfdays', is_flag=True, help="Exclude NYSE early-close days (included by default)")
-@click.option('--workers', default=_cli_defaults.workers, help='Number of workers', type=int)
+@click.option('--workers', default=_cli_defaults.workers, help='Number of workers; WRDS allows at most four connections', type=int, show_default=True)
 @click.option('--threading', is_flag=True, help="Use only threading, no multiprocessing")
-@click.option('--refresh', is_flag=True, help="Refresh data (this will only refresh the top level files)")
+@click.option('--refresh', is_flag=True, help="Recompute the cleaned days from the cached downloads, overwriting them; downloads are not repeated")
 
 def main(tickers : list[str],
         period : list[dt.datetime], 

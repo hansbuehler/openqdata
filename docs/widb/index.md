@@ -4,6 +4,8 @@ The WIDB benchmark data are daily SPX option quotes from [OptionMetrics IvyDB US
 
 openqdata does not ship the data: OptionMetrics data are licensed through your WRDS account. You build them with two commands, check them against a published reference, and read them from your own data location.
 
+**Resources.** The SANOS 0.1 full-book set takes about 15 GB of disk: 5.4 GB of downloads, 4 GB of cleaned days and 5.4 GB of fits. The fit command below uses 12 workers with 2 threads each, so 24 cores; keep workers × threads within your number of cores.
+
 ## Download and build
 
 **1. Configure access and storage.** You need a [WRDS account with OptionMetrics](client.md#access) and a libpq `.pgpass` file. Then set your account name and a data location with room for the data (or set `root` in a [config file](../getting-started.md#storage-locations)):
@@ -19,6 +21,8 @@ export OQ_DATA_ROOT=/path/to/your/data
 python -m openqdata.widb.day SPX --period 2005-01-03 2025-08-29 --workers 4
 ```
 
+Days already downloaded are read from the cache. If the command stops, for example on a dropped WRDS connection, run it again: it continues with the missing days.
+
 **3. Fit.** The SANOS fits with smoothness 0.1 to the full book take about 30 hours with 12 workers of 2 threads; an interrupted run resumes where it stopped:
 
 ```sh
@@ -26,7 +30,7 @@ python -m openqdata.widb.arbfree SPX --period 2005-01-03 2025-08-29 --population
     --timeout-seconds 1800 --timeout-seconds 3600 --timeout-seconds 7200 --workers 12 --threads 2
 ```
 
-For a first look, fit the reduced set of at most 1,000 options per day instead (`--population flt`): about 15 minutes for all 21 years. `--smoothness 0` gives the linear surface, `0.25` a smoother one; the [batch command](pipeline.md#batch-command) documents every option.
+For a first look, fit the reduced set of at most 1,000 options per day instead (`--population flt`): about 15 minutes for all 21 years. The reduced set is selected from the linear full-book fit, which is computed first if it is missing: about one hour more with 12 workers. `--smoothness 0` gives the linear surface, `0.25` a smoother one; the [batch command](pipeline.md#batch-command) documents every option.
 
 **4. Check your copy** against the published reference: the days found and, per day, the numbers of options and expiries fitted and the share of quotes within bid/ask.
 
@@ -41,6 +45,12 @@ OK: matches the reference
 ```
 
 Option and expiry counts must match exactly. The share within bid/ask may differ slightly with solver versions and thread counts; the default tolerance is one percentage point per day. The reference holds counts only, no observations.
+
+If the check fails:
+
+- **Days missing locally:** run step 3 again; it fits only what is missing. A single day can be fitted with `--date 2020-03-16`.
+- **Different option or expiry counts:** the input data or the cleaning differ. Check that you run the same openqdata version and default settings; WRDS occasionally revises past data.
+- **Share within bid/ask beyond the tolerance:** refit those days with `--refresh --date ...`, or compare with a larger `--tolerance`.
 
 ## Using the data
 

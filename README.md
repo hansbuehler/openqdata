@@ -24,27 +24,27 @@ This builds the SANOS fits with smoothness 0.1 to the full SPX option book for e
 **1. Configure access and storage.**
 
 - [WRDS access](https://github.com/hansbuehler/openqdata/blob/main/docs/widb/client.md#access) to OptionMetrics IvyDB US, with a `.pgpass` file, and `WRDS_USERNAME` set to your account name.
-- A data location with room for the data: set `OQ_DATA_ROOT`, or `root` in a [config file](https://github.com/hansbuehler/openqdata/blob/main/docs/getting-started.md#storage-locations).
+- A data location with about 15 GB free: set `OQ_DATA_ROOT`, or `root` in a [config file](https://github.com/hansbuehler/openqdata/blob/main/docs/getting-started.md#storage-locations).
 
 ```sh
 export WRDS_USERNAME=your_wrds_account
 export OQ_DATA_ROOT=/path/to/your/data
 ```
 
-**2. Download and clean the days.** WRDS allows at most four connections, hence four workers:
+**2. Download and clean the days.** WRDS allows at most four connections, hence four workers. If the command stops, run it again; it continues with the missing days:
 
 ```sh
 python -m openqdata.widb.day SPX --period 2005-01-03 2025-08-29 --workers 4
 ```
 
-**3. Fit.** About 30 hours with 12 workers of 2 threads each; an interrupted run resumes where it stopped:
+**3. Fit.** About 30 hours with 12 workers of 2 threads each (24 cores; keep workers × threads within yours). An interrupted run resumes where it stopped:
 
 ```sh
 python -m openqdata.widb.arbfree SPX --period 2005-01-03 2025-08-29 --population all --smoothness 0.1 \
     --timeout-seconds 1800 --timeout-seconds 3600 --timeout-seconds 7200 --workers 12 --threads 2
 ```
 
-The reduced set of at most 1,000 options per day (`--population flt`) fits in about 15 minutes. Smoothness `0` gives the linear surface and `0.25` a smoother one. The [batch command](https://github.com/hansbuehler/openqdata/blob/main/docs/widb/pipeline.md#batch-command) documents every option.
+The reduced set of at most 1,000 options per day (`--population flt`) fits in about 15 minutes, after the linear full-book fit it is selected from (about one hour, computed first if missing). Smoothness `0` gives the linear surface and `0.25` a smoother one. The [batch command](https://github.com/hansbuehler/openqdata/blob/main/docs/widb/pipeline.md#batch-command) documents every option.
 
 **4. Check your copy.** This compares the days found and, per day, the numbers of options and expiries fitted and the share of quotes within bid/ask with the published reference:
 
@@ -52,7 +52,7 @@ The reduced set of at most 1,000 options per day (`--population flt`) fits in ab
 python -m openqdata.widb.verify SPX --population all --smoothness 0.1
 ```
 
-Option and expiry counts must match exactly. The share within bid/ask may differ slightly, since the solver's optimum depends on solver versions and thread counts; the default tolerance is one percentage point per day.
+Option and expiry counts must match exactly. The share within bid/ask may differ slightly, since the solver's optimum depends on solver versions and thread counts; the default tolerance is one percentage point per day. [What to do if it fails](https://github.com/hansbuehler/openqdata/blob/main/docs/widb/index.md#download-and-build).
 
 **5. Use it.** [Using the data](https://github.com/hansbuehler/openqdata/blob/main/docs/widb/index.md#using-the-data) shows how to load a day, plot fitted smiles against bid/ask, and evaluate the implied-volatility surface.
 
