@@ -15,6 +15,22 @@ export WRDS_USERNAME=your_wrds_account
 export OQ_DATA_ROOT=/path/to/your/data
 ```
 
+**Try one day first.** This downloads one day, fits its reduced set and reads it back, in a few minutes:
+
+```sh
+python -m openqdata.widb.day SPX --period 2025-08-28 2025-08-28 --workers 1
+python -m openqdata.widb.arbfree SPX --date 2025-08-28 --population flt --smoothness 0.1 --workers 1
+```
+
+```python
+from datetime import date
+from openqdata.widb.arbfree import fit_config
+from openqdata.widb.sanos import fit_sanos_model_day
+
+fitted = fit_sanos_model_day("SPX", date(2025, 8, 28), fit_config(0.1), override_cache_mode="cacheonly")
+print(fitted["stats"]["num_options"], "options,", 1 - fitted["stats"]["fraction_outside"], "within bid/ask")
+```
+
 **2. Download and clean the days.** WRDS allows at most four connections, hence four workers:
 
 ```sh

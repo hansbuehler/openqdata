@@ -4,9 +4,36 @@ from __future__ import annotations
 import argparse
 import inspect
 import json
+import types
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any, get_type_hints
+from typing import Any, Union, get_args, get_origin, get_type_hints
+
+
+def _iso_type(annotation: Any) -> type | None:
+    """``date`` or ``datetime`` if an ISO string should be converted for this annotation, else ``None``.
+
+    Optional and union annotations such as ``date | None`` convert too, unless they also accept ``str``.
+    """
+    if annotation in (date, datetime):
+        return annotation
+    if get_origin(annotation) in (Union, types.UnionType):
+        members = get_args(annotation)
+        if str not in members:
+            for candidate in (datetime, date):          # datetime first: it is a subclass of date
+                if candidate in members:
+                    return candidate
+    return None
+
+
+def _write_json(result: Any, output: Path) -> None:
+    """Write data frames as JSON records, anything else through ``json.dumps``."""
+    if hasattr(result, "write_json") and hasattr(result, "to_dicts"):                 # polars
+        result.write_json(output)
+    elif hasattr(result, "to_json") and hasattr(result, "columns"):                   # pandas
+        result.to_json(output, orient="records", date_format="iso", indent=2)
+    else:
+        output.write_text(json.dumps(result, default=str, indent=2) + "\n")
 
 
 def run_module(namespace: dict[str, Any]) -> None:
@@ -57,11 +84,9 @@ def run_module(namespace: dict[str, Any]) -> None:
             # Some APIs use descriptive, non-runtime annotations.
             hints = {}
         for key, value in params.items():
-            annotation = hints.get(key)
-            if annotation is date and isinstance(value, str):
-                params[key] = date.fromisoformat(value)
-            elif annotation is datetime and isinstance(value, str):
-                params[key] = datetime.fromisoformat(value)
+            target = _iso_type(hints.get(key))
+            if target is not None and isinstance(value, str):
+                params[key] = target.fromisoformat(value)
         signature.bind(**params)
         if args.output:
             output = args.output.expanduser().resolve()
@@ -86,6 +111,6 @@ def run_module(namespace: dict[str, Any]) -> None:
                 raise ValueError("This result does not support CSV output")
             writer(output)
         else:
-            output.write_text(json.dumps(result, default=str, indent=2) + "\n")
+            _write_json(result, output)
     except (ValueError, TypeError) as error:
         parser.error(str(error))

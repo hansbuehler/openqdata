@@ -65,9 +65,10 @@ def fit_sanos_model_day(ticker: str, d: dt.date, sanos: MkArbFree, *,
 
 @_processing(fmt=SubDir.PANDAS_PARQUET).cache(
     "0.2", dependencies=[mk_arb_free_day, filter_options_day, MkArbFree],
-    uid=_uid("fit_sanos_day"), exclude_args=["verbose", "raise_if_bad_day"],
+    uid=_uid("fit_sanos_day"), exclude_args=["verbose", "raise_if_bad_day", "selected"],
 )
 def fit_sanos_day(ticker: str, d: dt.date, sanos: MkArbFree, *,
+                  selected: pd.DataFrame | None = None,
                   raw_day_filter: RawDayFilter = RawDayFilter(),
                   expiry_filter: ExpiryFilter = ExpiryFilter(),
                   options_filter: OptionsFilter = OptionsFilter(normalize=False),
@@ -79,9 +80,11 @@ def fit_sanos_day(ticker: str, d: dt.date, sanos: MkArbFree, *,
     The output has the standard daily fitted-row schema. Its cache includes the
     selection configuration, separately from full-book mk_arb_free_day entries.
     With cacheonly a missing entry raises before any processing or fitting.
-    The fitted model itself is cached by :func:`fit_sanos_model_day`.
+    The fitted model itself is cached by :func:`fit_sanos_model_day`. ``selected`` optionally supplies the already
+    computed selection, so that ``override_cache_mode`` does not reach the selection.
     """
-    selected = _selected(ticker, d, sanos, raw_day_filter, expiry_filter, options_filter, raise_if_bad_day, override_cache_mode, verbose)
+    if selected is None:
+        selected = _selected(ticker, d, sanos, raw_day_filter, expiry_filter, options_filter, raise_if_bad_day, override_cache_mode, verbose)
     if selected is None or selected.empty:
         return selected
     fitted = fit_sanos_model_day(ticker, d, sanos, selected=selected, raw_day_filter=raw_day_filter, expiry_filter=expiry_filter,

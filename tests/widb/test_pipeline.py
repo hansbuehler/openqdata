@@ -897,7 +897,7 @@ def test_fit_statistics_evaluates_cached_daily_fits_on_both_option_sets(monkeypa
     monkeypatch.setattr(fitstats, "enrich_day", quotes("all"))
     monkeypatch.setattr(fitstats, "filter_options_day", quotes("flt"))
     monkeypatch.setattr(fitstats, "ArbFreePricer", SimpleNamespace(from_dict=lambda stored_model: stored_model))
-    monkeypatch.setattr(fitstats, "_within_percent", lambda fitted_model, ticker, d, rows: fitted_model["within"][rows])
+    monkeypatch.setattr(fitstats, "_within_percent", lambda fitted_model, ticker, d, rows: np.nan if rows is None else fitted_model["within"][rows])
     frame = fitstats.fit_statistics("SPX", DateRange(start=days[0], end=days[2], exclude_half_days=False))
     assert set(seen) == {"cacheonly"}                      # models and quotes are read, never fitted
     assert frame.index.tolist() == days and frame.columns.tolist() == fitstats.COLUMNS
@@ -921,6 +921,14 @@ def test_fit_statistics_evaluates_cached_daily_fits_on_both_option_sets(monkeypa
     with pytest.raises(LookupError, match="1 of 3 days have no cached fit"):
         fitstats.fit_statistics("SPX", DateRange(start=days[0], end=days[2], exclude_half_days=False))
     assert fitstats.fit_statistics("SPX", DateRange(start=days[0], end=days[2], exclude_half_days=False), skip_missing=True).index.tolist() == [days[0], days[2]]
+    # a fit whose reduced-set quotes are not cached (no linear full-book fit to select them from) is still a fit
+    def not_cached(ticker, d, **kwargs):
+        raise CacheMustExistError("x", "missing")
+    monkeypatch.setattr(fitstats, "filter_options_day", not_cached)
+    with pytest.warns(UserWarning, match="1 of 1 fitted days are not evaluated on the reduced set"):
+        frame = fitstats.fit_statistics("SPX", DateRange(start=days[0], end=days[2], exclude_half_days=False), skip_missing=True)
+    assert frame.index.tolist() == [days[0], days[2]]
+    assert frame.within_all_percent.iloc[0] == 90. and frame.within_flt_percent.isna().all()
 
 def test_fit_config_gives_the_benchmark_settings_per_smoothness() -> None:
     linear, smooth, smoother = arbfree.fit_config(0.), arbfree.fit_config(.1), arbfree.fit_config(.25)
@@ -933,3 +941,43 @@ def test_fit_config_gives_the_benchmark_settings_per_smoothness() -> None:
     assert arbfree.fit_config(.1, mid_fit_weight=1.).mid_fit_weight == 1.
     # the three configurations are three different stored data sets
     assert len({named_unique_filename48_8("x", c) for c in (linear, smooth, smoother)}) == 3
+
+
+def test_batch_refresh_refits_each_model_once_and_keeps_its_inputs(tmp_path) -> None:
+    # Writable caches need a separate process outside test mode, as in the time-series cache test.
+    script = dedent(f"""
+        import runpy
+        from types import SimpleNamespace
+        import pytest
+        from click.testing import CliRunner
+
+        checks = runpy.run_path({str(Path(__file__).resolve())!r})
+        from openqdata.widb import arbfree, sanos
+        fits = []
+        original = arbfree.fit_model
+        def counting(ticker, d, data, mk_arb_free, verbose=None):
+            fits.append(mk_arb_free.smoothness)
+            return original(ticker, d, data, mk_arb_free, verbose)
+        with pytest.MonkeyPatch.context() as patch:
+            checks['provider_inputs'].__wrapped__(patch, SimpleNamespace())
+            patch.setattr(arbfree, 'fit_model', counting)
+            patch.setattr(sanos, 'fit_model', counting)
+            args = ['SPX', '--date', str(checks['DAY']), '--workers', '1', '--threading', '--smoothness', '0']
+            for population in ['all', 'flt']:
+                assert CliRunner().invoke(arbfree.main, args + ['--population', population]).exit_code == 0
+            assert fits == [None, None], fits        # the linear full-book fit, then the reduced set selected from it
+            fits.clear()
+            for population in ['all', 'flt']:
+                result = CliRunner().invoke(arbfree.main, args + ['--population', population, '--refresh'])
+                assert result.exit_code == 0, result.output
+            # one refit per option set; the reduced-set refresh does not refit the full book it is selected from
+            assert fits == [None, None], fits
+        """)
+    environment = os.environ.copy()
+    config = tmp_path / "config.toml"
+    config.write_text("", encoding="utf-8")
+    environment.update(OQ_DATA_ROOT=str(tmp_path), OQ_DATA_CONFIG=str(config), OQ_DATA_RAW=str(tmp_path / "raw"),
+                       OQ_DATA_PROCESSED=str(tmp_path / "processed"), OQ_DATA_TEST_MODE="0", OQ_DATA_CACHE_MODE="on",
+                       PYTHONDONTWRITEBYTECODE="1", PYTHONPATH=str(Path(__file__).resolve().parents[2] / "src"))
+    result = subprocess.run([sys.executable, "-c", script], cwd=tmp_path, env=environment, text=True, capture_output=True, timeout=300)
+    assert result.returncode == 0, result.stdout + result.stderr

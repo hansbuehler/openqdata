@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fixed: `--refresh` of the batch command fitted each model twice, recomputed the cleaned day, and for the reduced set also refitted the linear full-book fit it is selected from. It now refits each model once and reads its inputs from the cache. `fit_sanos_day` accepts a precomputed `selected`.
+- Fixed: `fit_statistics` reported days as missing when the model was stored but the quotes of one option set were not (in particular the reduced set without the linear full-book fit). Such days are kept, with NaN for that set and a warning.
+- Fixed: the command adapter did not convert ISO strings for optional date parameters (`date | None`), and wrote data frames to JSON as display strings. Data frames are now written as JSON records.
+- Documentation: a one-day trial before the full WIDB build; output conventions of the Yahoo and FRED clients (adjusted prices; percent versus decimal rates).
 - `matplotlib` is a regular dependency; the `plot` extra is removed.
 - `python -m openqdata.widb.verify` checks a local copy of the WIDB benchmark fits against published reference counts (days fitted; per day options, expiries and quotes outside bid/ask), shipped with the package for SPX, both option sets and the three smoothness levels.
 - Documentation reorganized by data source: generic pages at the top of `docs/` (getting started with the list of providers, caching, clients, arbitrage-free surfaces), one directory per source (`widb/`, `massive/`, `yahoo/`, `fred/`, `cboe/`). The WIDB page starts with downloading, building and checking the benchmark data and shows how to read and plot it. The arbitrage-free surfaces page has a guided walk with figures, executed by the tests, and notes on implementation and speed.

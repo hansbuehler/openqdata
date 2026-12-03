@@ -31,6 +31,8 @@ export WRDS_USERNAME=your_wrds_account
 export OQ_DATA_ROOT=/path/to/your/data
 ```
 
+**Try one day first** (a few minutes): `python -m openqdata.widb.day SPX --period 2025-08-28 2025-08-28 --workers 1`, then `python -m openqdata.widb.arbfree SPX --date 2025-08-28 --population flt --smoothness 0.1 --workers 1`. [Reading it back](https://github.com/hansbuehler/openqdata/blob/main/docs/widb/index.md#download-and-build).
+
 **2. Download and clean the days.** WRDS allows at most four connections, hence four workers. If the command stops, run it again; it continues with the missing days:
 
 ```sh

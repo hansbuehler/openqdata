@@ -17,6 +17,7 @@ is evaluated on both sets and the two are reported separately.
 from __future__ import annotations
 
 import datetime as dt
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -58,7 +59,9 @@ def fit_statistics_day(ticker: str, d: dt.date, *,
     """
     Fit statistics of the cached model of one day; see :func:`fit_statistics` for the fields.
 
-    Raises :class:`cdxcore.subdir.CacheMustExistError` if the fit or the quotes it is evaluated on are not cached.
+    Raises :class:`cdxcore.subdir.CacheMustExistError` if the fit is not cached. If the quotes of one option set are
+    not cached, the model is not evaluated on that set and its ``within_*_percent`` is NaN. The reduced set in
+    particular is selected from the linear full-book fit ``fit_config(0)``, which a smooth-only build may not have.
     """
     kwargs = dict(raw_day_filter=raw_day_filter, expiry_filter=expiry_filter, override_cache_mode="cacheonly")
     if population == "all":
@@ -69,10 +72,14 @@ def fit_statistics_day(ticker: str, d: dt.date, *,
     within = dict(all=np.nan, flt=np.nan)
     if not empty:
         model = ArbFreePricer.from_dict(fitted["model"])
-        quotes = dict(all=enrich_day(ticker, d, **kwargs),
-                      flt=filter_options_day(ticker, d, mk_arb_free=fit_config(), options_filter=options_filter,
-                                             verbose=Context.quiet, **kwargs))
-        within = {name: _within_percent(model, ticker, d, rows) for name, rows in quotes.items()}
+        def quotes(name):
+            try:
+                if name == "all":
+                    return enrich_day(ticker, d, **kwargs)
+                return filter_options_day(ticker, d, mk_arb_free=fit_config(), options_filter=options_filter, verbose=Context.quiet, **kwargs)
+            except CacheMustExistError:
+                return None         # the quotes of this set are not cached: no evaluation on it
+        within = {name: _within_percent(model, ticker, d, quotes(name)) for name in within}
     return dict(
         num_options=int(stats["num_options"]),
         num_input_expiries=int(stats["num_input_expiries"]),
@@ -114,7 +121,8 @@ def fit_statistics(ticker: str, date_range: DateRange, *,
       before any reweighting (NaN for fits stored before it was recorded).
 
     Days without any fitted expiry have ``num_expiries == 0`` and NaN statistics. A day without a cached
-    fit raises :class:`LookupError` unless ``skip_missing`` is set, in which case it is left out.
+    fit raises :class:`LookupError` unless ``skip_missing`` is set, in which case it is left out. A day whose fit is
+    cached but whose quotes of one option set are not is kept, with NaN for that set and a warning.
     """
     verify_inp(population in SETS, lambda: f"'population' must be one of {list(SETS)}, found {population!r}")
     days = sorted(set(date_range.get_business_days()) - set(BAD.DAYS_ALL) - BAD.DAYS_TICKER.get(ticker, set()))
@@ -138,6 +146,13 @@ def fit_statistics(ticker: str, date_range: DateRange, *,
                           f"first {missing[0]}, last {missing[-1]}. Run 'python -m openqdata.widb.arbfree' for them first.")
     frame = pd.DataFrame.from_dict({d: rows[d] for d in days if rows[d] is not None}, orient="index", columns=COLUMNS)
     frame.index.name = "date"
+    fitted = frame[frame.num_expiries > 0]
+    for name, column in (("full book", "within_all_percent"), ("reduced set", "within_flt_percent")):
+        unevaluated = int(fitted[column].isna().sum())
+        if unevaluated:
+            warnings.warn(f"{ticker} {population} {mk_arb_free}: {unevaluated} of {len(fitted)} fitted days are not evaluated on the "
+                          f"{name} because its quotes are not cached" + (": the reduced set is selected from the linear full-book fit, "
+                          "fit_config(0)" if name == "reduced set" else ""))
     return frame
 
 

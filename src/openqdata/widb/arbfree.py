@@ -491,7 +491,8 @@ def main(tickers : list[str],
     from openqdata.biz_calendar import DateRange, to_date
     from openqdata.pool import PoolConfig
     from openqdata.widb.bad import BAD
-    from openqdata.widb.sanos import fit_sanos_day, fit_sanos_model_day
+    from openqdata.widb.options_filter import OptionsFilter
+    from openqdata.widb.sanos import _selected, fit_sanos_day, fit_sanos_model_day
 
     # worker processes inherit the environment: without a limit each one starts a thread per core
     for name in THREAD_VARIABLES:
@@ -524,14 +525,27 @@ def main(tickers : list[str],
         # Returns the time taken and the error, None on success: one bad day must not stop the run.
         t0 = time.time()
         try:
-            kwargs = dict(raw_day_filter=raw_day_filter, expiry_filter=expiry_filter, override_cache_mode=cache_mode,
-                          raise_if_bad_day=False, verbose=Context.quiet, cache_generate_only=True)
-            if population == "all":
-                arb_free_model_day( ticker, d, mk_arb_free=mk_arb_free, **kwargs )
-                mk_arb_free_day( ticker, d, mk_arb_free=mk_arb_free, **kwargs )
+            common = dict(raw_day_filter=raw_day_filter, expiry_filter=expiry_filter, raise_if_bad_day=False, verbose=Context.quiet)
+            if cache_mode != "update":
+                kwargs = dict(override_cache_mode=cache_mode, cache_generate_only=True, **common)
+                if population == "all":
+                    arb_free_model_day( ticker, d, mk_arb_free=mk_arb_free, **kwargs )
+                    mk_arb_free_day( ticker, d, mk_arb_free=mk_arb_free, **kwargs )
+                else:
+                    fit_sanos_model_day( ticker, d, mk_arb_free, **kwargs )
+                    fit_sanos_day( ticker, d, mk_arb_free, **kwargs )
             else:
-                fit_sanos_model_day( ticker, d, mk_arb_free, **kwargs )
-                fit_sanos_day( ticker, d, mk_arb_free, **kwargs )
+                # A refresh recomputes the fit only, once: the inputs are read from the cache and passed in, so that
+                # "update" does not reach them, and the rows function refits and stores the model it uses.
+                if population == "all":
+                    enriched = enrich_day( ticker, d, override_cache_mode="on", **common )
+                    mk_arb_free_day( ticker, d, enriched_data=enriched, mk_arb_free=mk_arb_free, override_cache_mode="update",
+                                     cache_generate_only=True, **common )
+                else:
+                    selected = _selected( ticker, d, mk_arb_free, raw_day_filter, expiry_filter, OptionsFilter(normalize=False),
+                                          False, "on", Context.quiet )
+                    fit_sanos_day( ticker, d, mk_arb_free, selected=selected, override_cache_mode="update",
+                                   cache_generate_only=True, **common )
             return dict(seconds=time.time() - t0, error=None)
         except Exception as error:
             return dict(seconds=time.time() - t0, error=f"{type(error).__name__}: {error}\n{traceback.format_exc()}")

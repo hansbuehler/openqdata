@@ -20,6 +20,8 @@ sofr = client.fetch_series("SOFR", date(2024, 1, 2), date(2024, 3, 28))     # on
 
 Both calls download from FRED unless the data are cached.
 
+**Units differ between the two calls.** `fetch_series` returns FRED's values unchanged, in percent (`5.31` means 5.31%), as a Polars frame with columns `date` and the series name. `load_rates` returns decimals.
+
 `load_rates` (also available as `openqdata.fred.load_fred_rates`) returns these columns:
 
 - `date`;

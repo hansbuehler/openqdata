@@ -146,3 +146,34 @@ def test_cli_does_not_expose_massive_session_helpers(monkeypatch, capsys):
     assert "MassiveClient.fetch_bars" in listed
     assert "MassiveClient.get_rest_client" not in listed
     assert "MassiveClient.get_session" not in listed
+
+
+def test_cli_coerces_optional_dates_but_not_string_unions(monkeypatch, capsys):
+    def stamp(day: date | None = None, at: datetime | None = None, either: date | str | None = None) -> str:
+        return f"{day!r}|{at!r}|{either!r}"
+    _run(monkeypatch, stamp, ["stamp", "--params", '{"day": "2025-01-02", "at": "2025-01-02T09:30:00", "either": "2025-01-02"}'])
+    assert capsys.readouterr().out.strip() == "datetime.date(2025, 1, 2)|datetime.datetime(2025, 1, 2, 9, 30)|'2025-01-02'"
+
+
+def test_cli_runs_a_client_method_with_an_optional_date(monkeypatch, capsys, synthetic_massive):
+    namespace = vars(importlib.import_module("openqdata.massive.client"))
+    monkeypatch.setattr(sys, "argv", ["example", "MassiveClient.option_contract_overview",
+                                      "--params", '{"opt_ticker": "O:SPY240102C00475000", "as_of": "2024-01-02"}'])
+    run_module(namespace)
+    assert "O:SPY240102C00475000" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("kind", ["pandas", "polars"])
+def test_cli_writes_data_frames_as_json_records(monkeypatch, capsys, tmp_path, kind):
+    import pandas as pd
+    import polars as pl
+    rows = {"day": [date(2025, 1, 2), date(2025, 1, 3)], "value": [1.5, 2.5], "name": ["a", "b"]}
+    def table() -> object:
+        return pd.DataFrame(rows) if kind == "pandas" else pl.DataFrame(rows)
+    output = tmp_path / "table.json"
+    _run(monkeypatch, table, ["table", "--output", str(output)])
+    records = json.loads(output.read_text())
+    assert [r["value"] for r in records] == [1.5, 2.5] and [r["name"] for r in records] == ["a", "b"]
+    assert [str(r["day"])[:10] for r in records] == ["2025-01-02", "2025-01-03"]
+    back = pd.read_json(output, orient="records") if kind == "pandas" else pl.read_json(output)
+    assert list(back["value"]) == [1.5, 2.5] and len(back) == 2
