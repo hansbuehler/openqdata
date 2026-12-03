@@ -35,6 +35,9 @@ plot = ["matplotlib"]
 where = ["src"]
 include = ["openqdata*"]
 
+[tool.setuptools.package-data]
+"openqdata.widb" = ["reference/*.csv"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = ["-ra", "--import-mode=importlib"]

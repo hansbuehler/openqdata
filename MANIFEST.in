@@ -3,6 +3,7 @@ include CHANGELOG.md
 include openqdata.example.toml
 recursive-include docs *.md *.py
 recursive-include src README.md
+recursive-include src/openqdata/widb/reference *.csv
 recursive-exclude src *.ipynb
 include LICENSE
 include NOTICE

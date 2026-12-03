@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `python -m openqdata.widb.verify` checks a local copy of the WIDB benchmark fits against published reference counts (days fitted; per day options, expiries and quotes outside bid/ask), shipped with the package for SPX, both option sets and the three smoothness levels.
+- README: links to the data providers, how credentials are set, and the steps to build and check the SANOS 2005–2025 data set. Reading a day's fits moved to the WIDB connector page.
+
 ## 0.3.0
 
 - The WIDB pipeline's defaults (`mk_arb_free_day`, `arb_free_model_day`, `filter_options_day`, `TimeSeriesDefinition`, fit statistics) are the benchmark linear fit `fit_config(0)`, so a default call reads the stored data instead of computing a second data set. The reduced set is always selected from that fit.

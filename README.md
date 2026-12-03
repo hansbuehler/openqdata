@@ -4,52 +4,66 @@ Data connectors and processing pipelines with simple, versioned caching, for aca
 
 The package has four parts:
 
-1. **Caching and configuration.** Every result is cached under two storage locations, `raw` and `processed`, keyed by its scope and configuration.
-2. **Data connectors.** WRDS OptionMetrics IvyDB (WIDB), Massive, Yahoo Finance, FRED and Cboe VIX. Each source has a `Client` class that holds its authentication and basic access methods.
-3. **The WIDB benchmark data.** Cleaned daily option data from WRDS OptionMetrics IvyDB, together with an arbitrage-free interpolation of each day's quotes. The interpolation is a linear or SANOS surface that prices any strike and maturity.
+1. **Caching and configuration.** Every result is cached under two storage locations, `raw` and `processed`, keyed by its scope and configuration. Data are downloaded or computed when first needed and read from the cache afterwards.
+2. **Data connectors** for [WRDS](https://wrds-www.wharton.upenn.edu/) [OptionMetrics IvyDB US](https://optionmetrics.com/) (WIDB), [Massive](https://massive.com/), [Yahoo Finance](https://finance.yahoo.com/), [FRED](https://fred.stlouisfed.org/) and [Cboe VIX](https://www.cboe.com/tradable_products/vix/). You need your own access to each provider. Access credentials are set in environment variables (`WRDS_USERNAME` with a WRDS `.pgpass` file, `MASSIVE_TOKEN`, `FRED_API_KEY`); Yahoo Finance and Cboe need none. See [provider credentials](https://github.com/hansbuehler/openqdata/blob/main/docs/getting-started.md#provider-credentials).
+3. **The WIDB benchmark data.** Cleaned daily SPX option quotes from OptionMetrics, 2005–2025, with an arbitrage-free interpolation of each day's quotes: a linear or [SANOS](https://arxiv.org/abs/2601.11209) surface that prices any strike and maturity. See [the benchmark data](https://github.com/hansbuehler/openqdata/blob/main/docs/widb-benchmark/pipeline.md) and [how well the surfaces fit](https://github.com/hansbuehler/openqdata/blob/main/docs/widb-benchmark/fit-quality.md).
 4. **The `arbfree` toolkit.** It fits arbitrage-free option surfaces to bid/ask quotes from any source.
 
-Targets Python 3.13 and supports Python 3.12–3.14.
+Supports Python 3.12–3.14.
 
 ```sh
-python -m pip install openqdata          # or: pip install -e '.[test]' from a clone
-export OQ_DATA_ROOT=/path/to/your/data   # optional; the default is ~/.local/share/openqdata
+python -m pip install openqdata
 ```
 
-### Reading one day of the WIDB benchmark data
+[Getting started](https://github.com/hansbuehler/openqdata/blob/main/docs/getting-started.md) has a first example that needs no data.
 
-Stored fits are identified by their full configuration. **Always build it with `fit_config(smoothness)`**: `MkArbFree(smoothness=0.1)` has different settings and finds nothing. Read with `override_cache_mode="cacheonly"`, so that a missing day raises instead of being fitted or downloaded.
+## Building the SANOS benchmark data set, 2005–2025
 
-```python
-from datetime import date
-from openqdata.arbfree.arbfree import ArbFreePricer
-from openqdata.widb.arbfree import arb_free_model_day, fit_config
-from openqdata.widb.sanos import fit_sanos_model_day
+This builds the SANOS fits with smoothness 0.1 to the full SPX option book for every business day from 2005-01-03 to 2025-08-29 (5,193 days) in your own data location, and checks it against the published reference. The data come from OptionMetrics through your WRDS account; they are licensed and never leave your machine.
 
-fitted = arb_free_model_day("SPX", date(2025, 8, 28), mk_arb_free=fit_config(0.1), override_cache_mode="cacheonly")  # full book
-model, stats = ArbFreePricer.from_dict(fitted["model"]), fitted["stats"]
-reduced = fit_sanos_model_day("SPX", date(2025, 8, 28), fit_config(0.1), override_cache_mode="cacheonly")              # reduced set
+**1. Configure access and storage.**
+
+- [WRDS access](https://github.com/hansbuehler/openqdata/blob/main/docs/connectors/widb.md#access) to OptionMetrics IvyDB US, with a `.pgpass` file, and `WRDS_USERNAME` set to your account name.
+- A data location with room for the data: set `OQ_DATA_ROOT`, or `root` in a [config file](https://github.com/hansbuehler/openqdata/blob/main/docs/getting-started.md#storage-locations).
+
+```sh
+export WRDS_USERNAME=your_wrds_account
+export OQ_DATA_ROOT=/path/to/your/data
 ```
 
-Smoothness is `0` (linear), `0.1` or `0.25`. The data are licensed: you need your own WRDS access, and the fits live in your configured data locations, never in Git.
+**2. Download and clean the days.** WRDS allows at most four connections, hence four workers:
 
-### Clients
-
-```python
-from openqdata.widb import WIDBClient
-from openqdata.massive import MassiveClient
-from openqdata.yahoo import YFClient
-from openqdata.fred import FREDClient
-from openqdata.vixdata import CboeClient
+```sh
+python -m openqdata.widb.day SPX --period 2005-01-03 2025-08-29 --workers 4
 ```
+
+**3. Fit.** About 30 hours with 12 workers of 2 threads each; an interrupted run resumes where it stopped:
+
+```sh
+python -m openqdata.widb.arbfree SPX --period 2005-01-03 2025-08-29 --population all --smoothness 0.1 \
+    --timeout-seconds 1800 --timeout-seconds 3600 --timeout-seconds 7200 --workers 12 --threads 2
+```
+
+The reduced set of at most 1,000 options per day (`--population flt`) fits in about 15 minutes. Smoothness `0` gives the linear surface and `0.25` a smoother one. The [batch command](https://github.com/hansbuehler/openqdata/blob/main/docs/widb-benchmark/pipeline.md#batch-command) documents every option.
+
+**4. Check your copy.** This compares the days found and, per day, the numbers of options and expiries fitted and the share of quotes within bid/ask with the published reference:
+
+```sh
+python -m openqdata.widb.verify SPX --population all --smoothness 0.1
+```
+
+Option and expiry counts must match exactly. The share within bid/ask may differ slightly, since the solver's optimum depends on solver versions and thread counts; the default tolerance is one percentage point per day.
+
+**5. Use it.** [Reading the fits](https://github.com/hansbuehler/openqdata/blob/main/docs/connectors/widb.md#reading-the-benchmark-fits) shows how to load a day's surface and price with it.
 
 ## Documentation
 
-- [Getting started](https://github.com/hansbuehler/openqdata/blob/main/docs/getting-started.md): installation, storage and credentials
+- [Getting started](https://github.com/hansbuehler/openqdata/blob/main/docs/getting-started.md): installation, a first example, storage and credentials
 - [Caching, test mode and commands](https://github.com/hansbuehler/openqdata/blob/main/docs/caching.md)
 - [Data connectors](https://github.com/hansbuehler/openqdata/blob/main/docs/connectors/index.md)
 - [WIDB benchmark data](https://github.com/hansbuehler/openqdata/blob/main/docs/widb-benchmark/pipeline.md), [interpolation quality](https://github.com/hansbuehler/openqdata/blob/main/docs/widb-benchmark/fit-quality.md), [forwards and WRDS data issues](https://github.com/hansbuehler/openqdata/blob/main/docs/widb-benchmark/forwards.md) and [field reference](https://github.com/hansbuehler/openqdata/blob/main/docs/widb-benchmark/fields.md)
 - [The arbfree toolkit](https://github.com/hansbuehler/openqdata/blob/main/docs/arbfree.md)
+- [Glossary](https://github.com/hansbuehler/openqdata/blob/main/docs/glossary.md) and [notebooks](https://github.com/hansbuehler/openqdata/blob/main/docs/notebooks.md)
 - [Extension packages](https://github.com/hansbuehler/openqdata/blob/main/docs/extensions.md)
 - [Development and testing](https://github.com/hansbuehler/openqdata/blob/main/docs/development.md), [releasing](https://github.com/hansbuehler/openqdata/blob/main/docs/releasing.md) and the [changelog](https://github.com/hansbuehler/openqdata/blob/main/CHANGELOG.md)
 
@@ -57,4 +71,4 @@ from openqdata.vixdata import CboeClient
 
 The code is licensed under [PolyForm Noncommercial 1.0.0](https://github.com/hansbuehler/openqdata/blob/main/LICENSE), with the attribution in [NOTICE](https://github.com/hansbuehler/openqdata/blob/main/NOTICE). Dependency and provider-data licenses are separate. This software license grants no rights to redistribute licensed observations or derived datasets.
 
-This repository contains no licensed observations or datasets. Offline tests use synthetic inputs. To run the examples you need your own access to each provider.
+This repository contains no licensed observations or datasets; the reference used by the check holds daily counts only. Offline tests use synthetic inputs. To run the examples you need your own access to each provider.
