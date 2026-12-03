@@ -270,3 +270,22 @@ def test_supplied_trades_bypass_the_cache(monkeypatch) -> None:
     assert half["num_trades"].sum() == sample.height // 2
     with pytest.raises(AssertionError, match="default cache"):
         data.build_1s_trade_bars("SPY", date(2024, 1, 2))
+
+
+def test_spot_wmid_ignores_invalid_quotes(monkeypatch) -> None:
+    from openqdata.massive import MassiveClient
+    from openqdata.massive.tickers.data import build_unadjusted_spot_wmid
+
+    payload = synthetic["quote_validity_payload"](DAY)
+    quotes = pl.DataFrame(dict(ts_ns=pl.Series([q["sip_timestamp"] for q in payload], dtype=pl.Int64).cast(pl.Datetime("ns"))
+                                    .dt.replace_time_zone("UTC").dt.convert_time_zone(TZ_NY.key),
+                               **{c: [float(q[c]) for q in payload] for c in ("bid_price", "bid_size", "ask_price", "ask_size")},
+                               sequence_number=[q["sequence_number"] for q in payload]),
+                          schema=MassiveClient.SCHEMA_QUOTES)
+    monkeypatch.setattr(MassiveClient, "fetch_quotes", lambda self, ticker, d: quotes)
+    monkeypatch.setattr(MassiveClient, "fetch_day_summary", lambda self, ticker, d, adjusted: dict(open=100., close=101.))
+    tape = build_unadjusted_spot_wmid("SPY", DAY, trades=synthetic["trade_frame"](DAY, [(_at(12, 0), 100.5, 1., 0, 1)]))
+    # Valid in-session quotes 1, 5, 10/11 and 8; crossed (2, 12), locked (3), zero-bid (4) and zero-size (6) quotes are ignored.
+    assert tape.filter(~pl.col("is_trade") & (pl.col("u_ts_ns").dt.hour() == 10)).height == 2
+    assert tape["spot"].min() >= 100. and tape["spot"].max() <= 101.5
+    assert tape.filter(pl.col("is_trade"))["spot"].to_list() == [100.5]

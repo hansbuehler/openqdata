@@ -4,14 +4,10 @@ Grid Sanos tridiagonal solver for SANOS-type transition operators, c.f. http://a
 
 from __future__ import annotations
 
-from openqdata.utils.backbone import Backbone, BackboneNumpy
+import numpy as np
 
 
-def solve_sanos_tridiagonal(*, w_minus: Backbone.Array,
-                            w_plus: Backbone.Array,
-                            rhs: Backbone.Array,
-                            backbone : Backbone = BackboneNumpy(),
-                            ) -> Backbone.Array:
+def solve_sanos_tridiagonal(*, w_minus: np.ndarray, w_plus: np.ndarray, rhs: np.ndarray) -> np.ndarray:
     """Solve SANOS tridiagonal system with boundary structure from w_minus/w_plus.
 
     The system size is ``N = (N-2) + 2`` where:
@@ -81,7 +77,7 @@ def solve_sanos_tridiagonal(*, w_minus: Backbone.Array,
     x_terms[-1] = y_terms[-1]
     for i in range(n - 2, -1, -1):
         x_terms[i] = y_terms[i] - cp_terms[i] * x_terms[i + 1]
-    return backbone.stack(x_terms, axis=-1, dtype=rhs.dtype)
+    return np.stack(x_terms, axis=-1).astype(rhs.dtype, copy=False)
 
 if __name__ == "__main__":
     from openqdata.cli import run_module

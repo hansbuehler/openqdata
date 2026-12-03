@@ -18,6 +18,7 @@ from cdxcore.version import version
 
 from openqdata.biz_calendar import TZ_NY, full_second_grid_ns, session_open_close
 from openqdata.massive import MassiveClient
+from openqdata.massive.processing import valid_quote_mask
 from openqdata.tickers import SubDir, _locations_tickers
 
 _data_cache = _locations_tickers
@@ -139,23 +140,16 @@ def _build_unadjusted_spot_wmid(
     q = client.fetch_quotes(underlying, d)
     if not q.is_empty():
         q = (
-            q.filter((pl.col("ts_ns") >= pl.lit(open_dt)) & (pl.col("ts_ns") <= pl.lit(close_dt)))
-            .with_columns((pl.col("bid_size") + pl.col("ask_size")).alias("_sz_sum"))
+            q.filter((pl.col("ts_ns") >= pl.lit(open_dt)) & (pl.col("ts_ns") <= pl.lit(close_dt)) & valid_quote_mask())
             .with_columns(
-                pl.when(pl.col("_sz_sum") > 0)
-                .then(
-                    (
-                        pl.col("bid_price") * pl.col("ask_size")
-                        + pl.col("ask_price") * pl.col("bid_size")
-                    )
-                    / pl.col("_sz_sum")
+                (
+                    (pl.col("bid_price") * pl.col("ask_size") + pl.col("ask_price") * pl.col("bid_size"))
+                    / (pl.col("bid_size") + pl.col("ask_size"))
                 )
-                .otherwise(None)
                 .cast(pl.Float32)
                 .alias("spot")
             )
             .select(pl.col("ts_ns").alias("u_ts_ns"), "spot")
-            .drop_nulls()
             .with_columns(pl.lit(False).cast(pl.Boolean).alias("is_trade"))
             .cast(schema)
             .sort("u_ts_ns")
@@ -184,13 +178,14 @@ def _build_unadjusted_spot_wmid(
 
 
 @_data_cache(fmt=SubDir.POLARS_PARQUET).cache(
-    "0.1",
+    "0.2",
     uid=lambda underlying, d: f"spot_wmid/{underlying}/{fmt_date(d)}",
     exclude_args=["client"],
     dependencies=[
         MassiveClient.fetch_quotes,
         MassiveClient.fetch_day_summary,
         build_unadjusted_trades,
+        valid_quote_mask,
     ],
 )
 def _build_unadjusted_spot_wmid_cached(underlying: str, d: date, *, client: MassiveClient | None = None) -> pl.DataFrame:

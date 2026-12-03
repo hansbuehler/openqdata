@@ -96,7 +96,31 @@ def filter_valid_trades(
     
     return trades
 
-@version("0.1", dependencies=[openqdata.biz_calendar.session_open_close, openqdata.massive.client.MassiveClient.fetch_quotes])
+@version("0.1")
+def valid_quote_mask() -> pl.Expr:
+    """
+    Polars mask of usable quotes: timestamp present, finite positive bid and ask with ``bid < ask``
+    (crossed and locked markets are rejected), finite non-negative sizes that are not both zero.
+    """
+    return (
+        pl.col("ts_ns").is_not_null()
+        & pl.col("bid_price").is_not_null()
+        & pl.col("ask_price").is_not_null()
+        & pl.col("bid_price").is_finite()
+        & pl.col("ask_price").is_finite()
+        & (pl.col("bid_price") > 0.0)
+        & (pl.col("ask_price") > 0.0)
+        & (pl.col("ask_price") > pl.col("bid_price"))
+        & pl.col("bid_size").is_not_null()
+        & pl.col("ask_size").is_not_null()
+        & pl.col("bid_size").is_finite()
+        & pl.col("ask_size").is_finite()
+        & (pl.col("bid_size") >= 0.0)
+        & (pl.col("ask_size") >= 0.0)
+        & ((pl.col("bid_size") + pl.col("ask_size")) > 0.0)
+    )
+
+@version("0.1", dependencies=[openqdata.biz_calendar.session_open_close, openqdata.massive.client.MassiveClient.fetch_quotes, valid_quote_mask])
 def filter_valid_quotes(
     ticker: str,
     d: date,
@@ -120,23 +144,7 @@ def filter_valid_quotes(
         quotes.columns,
     )
 
-    valid_quotes = (
-        pl.col("ts_ns").is_not_null()
-        & pl.col("bid_price").is_not_null()
-        & pl.col("ask_price").is_not_null()
-        & pl.col("bid_price").is_finite()
-        & pl.col("ask_price").is_finite()
-        & (pl.col("bid_price") > 0.0)
-        & (pl.col("ask_price") > 0.0)
-        & (pl.col("ask_price") > pl.col("bid_price"))
-        & pl.col("bid_size").is_not_null()
-        & pl.col("ask_size").is_not_null()
-        & pl.col("bid_size").is_finite()
-        & pl.col("ask_size").is_finite()
-        & (pl.col("bid_size") >= 0.0)
-        & (pl.col("ask_size") >= 0.0)
-        & ((pl.col("bid_size") + pl.col("ask_size")) > 0.0)
-    )
+    valid_quotes = valid_quote_mask()
 
     if within_session:
         open_dt, close_dt, _ = session_open_close(d)

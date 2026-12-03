@@ -60,7 +60,7 @@ class NormalizedStrikes:
         verify_inp( self.EPS > 0., "EPS must be positive" )
         verify_inp( self.SCALE > 0., "SCALE must be positive" )
 
-    def from_nms(self, z: float|np.ndarray, t: float|np.ndarray, *, vol : float|np.ndarray|None = None, eps_vol : float|np.ndarray|None = None, backbone=np) -> float|np.ndarray:
+    def from_nms(self, z: float|np.ndarray, t: float|np.ndarray, *, vol : float|np.ndarray|None = None, eps_vol : float|np.ndarray|None = None) -> float|np.ndarray:
         """
         Converts an NMS strike to a relative strike
 
@@ -74,8 +74,6 @@ class NormalizedStrikes:
             Volatility in year fraction. If None, :attr:`SCALE` is used.
         eps_vol : float | :class:`numpy.ndarray`| None, default ``None``
             Volatility scale for epsilon. If None, :attr:`SCALE` is used.
-        backbone : :class:`Backbone`, default :class:`BackboneNumpy`
-            Alternative array namespace, e.g. ``jax.numpy``.
 
         Returns
         -------
@@ -91,9 +89,9 @@ class NormalizedStrikes:
             eps_vol = self.SCALE
         else:
             assert np.min(eps_vol) > 0., "Eps_vol must be positive"
-        return backbone.exp(z * backbone.sqrt((eps_vol * eps_vol * self.EPS + vol * vol * t) / (self.EPS + 1.0)))
+        return np.exp(z * np.sqrt((eps_vol * eps_vol * self.EPS + vol * vol * t) / (self.EPS + 1.0)))
 
-    def to_nms(self, k: float|np.ndarray, t: float|np.ndarray, *, vol: float|np.ndarray|None = None, eps_vol : float|np.ndarray|None = None, backbone=np) -> float|np.ndarray:
+    def to_nms(self, k: float|np.ndarray, t: float|np.ndarray, *, vol: float|np.ndarray|None = None, eps_vol : float|np.ndarray|None = None) -> float|np.ndarray:
         """
         Converts a relative strike to an NMS strike.
 
@@ -107,8 +105,6 @@ class NormalizedStrikes:
             Volatility in year fraction. If None, :attr:`SCALE` is used.
         eps_vol : float | :class:`numpy.ndarray`| None, default ``None``
             Volatility scale for epsilon. If None, :attr:`SCALE` is used.
-        backbone : :class:`Backbone`, default :class:`BackboneNumpy`
-            Alternative array namespace, e.g. ``jax.numpy``.
 
         Returns
         -------
@@ -126,7 +122,7 @@ class NormalizedStrikes:
             eps_vol = self.SCALE
         else:
             assert np.min(eps_vol) > 0., "Eps_vol must be positive"
-        return (backbone.log(k) ) * backbone.sqrt((self.EPS + 1.0) / (eps_vol * eps_vol * self.EPS + vol * vol * t))
+        return (np.log(k) ) * np.sqrt((self.EPS + 1.0) / (eps_vol * eps_vol * self.EPS + vol * vol * t))
 
 NMS = NormalizedStrikes(EPS = 1.0 / DAYS_PER_YEAR / 8.0, SCALE = math.log(1.1))
 NMS5 = NormalizedStrikes(EPS = 5.0 / DAYS_PER_YEAR, SCALE=math.log(1.1))
