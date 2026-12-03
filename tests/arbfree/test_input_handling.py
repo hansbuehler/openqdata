@@ -31,3 +31,20 @@ def test_integer_strikes_price_like_float_strikes(shape) -> None:
     assert np.all(p_float > 0.) and np.all(v_float > 0.)
     np.testing.assert_allclose(p_int, p_float, rtol=0., atol=0.)
     np.testing.assert_allclose(v_int, v_float, rtol=0., atol=0.)
+
+
+@pytest.mark.parametrize("bad", ["nan_bid", "inf_ask", "crossed", "shape"])
+def test_fitter_rejects_invalid_quotes_up_front(bad) -> None:
+    expiries, strikes, bids, asks = surface_sample(False)
+    bids, asks = [np.array(b, dtype=float) for b in bids], [np.array(a, dtype=float) for a in asks]
+    if bad == "nan_bid":
+        bids[0][3] = np.nan
+    elif bad == "inf_ask":
+        asks[1][2] = np.inf
+    elif bad == "crossed":
+        bids[0][3] = asks[0][3] + 1e-3
+    else:
+        asks[0] = asks[0][:-1]
+    message = {"nan_bid": "finite", "inf_ask": "finite", "crossed": "above its bid", "shape": "same shape"}[bad]
+    with pytest.raises(ValueError, match=message):
+        MkArbFree(smoothness=None)(expiries, strikes, bids, asks, verbose=Context.quiet)

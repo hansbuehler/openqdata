@@ -598,6 +598,10 @@ class MkArbFree:
         verify_inp( len(bids) == T, lambda : f"{message()}Expected number of bid arrays {T} to match number of expiries {len(expiries)}" )
         verify_inp( len(asks) == T, lambda : f"{message()}Expected number of ask arrays {T} to match number of expiries {len(expiries)}" )   
         verify_inp( expiries[0] > 0. and (len(expiries)==1 or np.min(np.diff(expiries)) > 0.), lambda : f"{message()}Expiries must be positive and strictly increasing, but found {expiries}" )
+        for t in range(T):
+            verify_inp( np.shape(strikes[t]) == np.shape(bids[t]) == np.shape(asks[t]), lambda : f"{message()}Expiry #{t}: 'strikes', 'bids' and 'asks' must have the same shape, but found {np.shape(strikes[t])}, {np.shape(bids[t])} and {np.shape(asks[t])}" )
+            verify_inp( np.all(np.isfinite(strikes[t])) and np.all(np.isfinite(bids[t])) and np.all(np.isfinite(asks[t])), lambda : f"{message()}Expiry #{t}: strikes, bids and asks must be finite" )
+            verify_inp( np.all(np.asarray(asks[t]) > np.asarray(bids[t])), lambda : f"{message()}Expiry #{t}: every ask must be above its bid" )
 
         def make_variances():
             if vols is None:

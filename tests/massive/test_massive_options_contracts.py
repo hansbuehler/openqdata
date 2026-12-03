@@ -15,11 +15,11 @@ from openqdata.massive.options.contracts import (
 )
 from openqdata.pool import PoolConfig
 
-# Option volume (contracts) on the previous business day and today; cash volume is volume * mid(open, close) / 1000
-# at open = close = 0.5, so 2000 contracts are 1k USD. None means no daily summary.
-VOLUMES = {'used': (2000., 2000.), 'prev_low': (500., 5000.), 'today_low': (5000., 500.),
-           'prev_missing': (None, 2000.), 'no_trades_today': (2000., 2000.), 'no_previous': (2000., 2000.),
-           'no_today': (2000., 2000.), 'expiry': (2000., 2000.), 'moneyness': (2000., 2000.), 'nms_only': (2000., 2000.)}
+# Option volume (contracts) on the previous business day and today; cash volume is volume * 100 shares * mid(open, close) / 1000
+# at open = close = 0.5, so 20 contracts are 1k USD. None means no daily summary.
+VOLUMES = {'used': (20., 20.), 'prev_low': (5., 50.), 'today_low': (50., 5.),
+           'prev_missing': (None, 20.), 'no_trades_today': (20., 20.), 'no_previous': (20., 20.),
+           'no_today': (20., 20.), 'expiry': (20., 20.), 'moneyness': (20., 20.), 'nms_only': (20., 20.)}
 
 
 def _filter(monkeypatch, synthetic_massive, d: date, prev_d: date, contracts: list[dict], config: ContractsFilter,

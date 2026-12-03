@@ -17,6 +17,8 @@
 - Removed: the experimental JAX backend (`openqdata.jax`, `openqdata.arbfree.sanos_jax`, `openqdata.utils.backbone`, the `backbone` argument of `NormalizedStrikes`) and the `jax` extra. Nothing used it.
 - Dependencies: dropped `h5py` and `sortedcontainers` (not imported; `cdxcore` requires them) and the upper bounds on SQLAlchemy and psycopg2 (the WRDS SDK sets its own).
 - Fixed: `ArbFreePricer.price` truncated prices to integers when given integer strikes.
+- `MkArbFree` checks all quotes before fitting: equal shapes, finite strikes, bids and asks, ask above bid. Infinite quotes were passed to the solver, and NaN quotes failed with a misleading message. Valid inputs fit as before; no version change.
+- Fixed: option cash volume (`approx_cash_vol_prev_k`, `approx_cash_vol_today_k`, and the `min_opt_vol_k` filter of `filter_contracts`) omitted the contract multiplier and was 100 times too small. It is now contracts × `shares_per_contract` × mean of open and close; cache version 0.27.
 - Fixed: the Massive weighted-mid spot tape (`build_unadjusted_spot_wmid`) used crossed, locked, zero-price and non-finite quotes. It now applies the same quote validity rule as `filter_valid_quotes` (`valid_quote_mask`); cache version 0.2.
 - Documentation: getting started opens with what the package provides and a first example without data (executed by the tests); new glossary and notebook index with each notebook's prerequisites; FRED example and zero-rate handling corrected; Sphinx math enabled; CI builds the documentation strictly.
 - Removed: the `--no-arb-mode` batch option, `ArbFreePricer.atm_volatilities`, `SanosLPSolver.simplex_strategy`, `openqdata.utils.testing`, and unused quantile fields of the market-fit result.

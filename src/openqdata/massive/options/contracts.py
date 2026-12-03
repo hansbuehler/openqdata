@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 
 import polars as pl
+from cdxcore.err import verify
 from cdxcore.jcpool import JCPool
 from cdxcore.pretty import PrettyObject
 from cdxcore.uniquehash import named_unique_filename48_8
@@ -55,8 +56,8 @@ class REJECTED:
     NO_TODAY_TRADES = -4 # no trades today (if contracts_filter.drop_no_trades_today is True)
 
 SCHEMA = {
-    "approx_cash_vol_prev_k": pl.Float32,     # previous day cash volume in thousands of USD (volume * mid price / 1000)
-    "approx_cash_vol_today_k": pl.Float32,    # today cash volume in thousands of USD (volume * mid price / 1000)  
+    "approx_cash_vol_prev_k": pl.Float32,     # previous day cash volume in thousands of USD (contracts * shares_per_contract * mid(open, close) / 1000)
+    "approx_cash_vol_today_k": pl.Float32,    # today cash volume in thousands of USD (contracts * shares_per_contract * mid(open, close) / 1000)
     "cfi": pl.String,                         # cfi indetifier, e.g. "OC" for option contract
     "contract_type": pl.String,               # contract type, e.g. "call" or "put" 
     "days_to_exp": pl.Int16,                  # full business days to expiry (that means 0DTE have 0 here)
@@ -68,7 +69,7 @@ SCHEMA = {
     "reject_code": pl.Int8,                   # Why this option was flagged as rejected; c.f. :class:`REJECTED` for possible values and their meaning
     "nms": pl.Float32,                        # :class:`NMS`-computed normalized strike
     "nms5": pl.Float32,                       # :class:`NMS5`-computed normalized strike
-    "shares_per_contract": pl.Int32,          # How many shared per contract, usually 100. All prices are normalized to 1, hence this is for reference only.
+    "shares_per_contract": pl.Int32,          # Shares per contract, usually 100; option prices are per share, so cash volume multiplies by it
     "spot_adj_prev_close": pl.Float32,        # Previous close adjusted spot price (i.e. previous close adjusted for stock splits and dividends to match today's unadjusted price, which is the relevant price for moneyness and volume filtering)
     "spot_prev_close": pl.Float32,            # Previous close unadjusted spot price 
     "spot_close": pl.Float32,                 # Today's close unadjusted spot price
@@ -120,7 +121,7 @@ class ContractsFilter:
 # -----------------------------
 
 @_cache(fmt=SubDir.POLARS_PARQUET).cache(
-    "0.26",
+    "0.27",
     dependencies=[
         MassiveClient.list_all_contracts_expiring_after_day,
         MassiveClient.fetch_day_summary,
@@ -198,8 +199,8 @@ def filter_contracts(
         - spot_prev_close (float): Previous close unadjusted spot price
         - nms (float): Scaled moneyness metric using :class:`NMS`
         - nms5 (float): Scaled moneyness metric using :class:`NMS5`
-        - approx_cash_vol_prev_m (float): Previous day approx cash volume (USD millions)
-        - approx_cash_vol_today_m (float): Today approx cash volume (USD millions)
+        - approx_cash_vol_prev_k (float): Previous day approx cash volume (USD thousands): contracts times shares per contract times the mean of open and close
+        - approx_cash_vol_today_k (float): Today approx cash volume (USD thousands), likewise
         - days_to_exp (int): Business days to expiration
         - spot_ref_prev_close (float): Previous close adjusted to match today's spot
 
@@ -300,15 +301,16 @@ def filter_contracts(
     # per-option data
     # ---------------
 
-    def fetch_option_data( opt_ticker, d, prev_d, drop_no_trades_today ):
+    def fetch_option_data( opt_ticker, shares_per_contract, d, prev_d, drop_no_trades_today ):
 
         timing = TrackTime("Process")
         c      = dict(opt_ticker=opt_ticker, reject_code=REJECTED.USED)  # start with used and change to rejected if any check fails
         client = MassiveClient()
 
-        def approx_cash_vol_k(oc: dict | None) -> float | None:
+        def approx_cash_vol_k(oc: dict) -> float:
+            # option prices are per share; volume is in contracts
             opx, cpx, vol = oc["open"], oc["close"], oc["volume"]
-            return float(vol) * 0.5 * (float(opx) + float(cpx)) / 1000.0
+            return float(vol) * float(shares_per_contract) * 0.5 * (float(opx) + float(cpx)) / 1000.0
 
         # ---- volume filter first: cheapest check that rejects the most contracts
         with timing("Fetch open close volume prev"):
@@ -360,21 +362,19 @@ def filter_contracts(
         elif not has_today_trades and drop_no_trades_today:
             c["reject_code"] = REJECTED.NO_TODAY_TRADES
 
-        elif not has_today_quotes:
-            c["reject_code"] = REJECTED.NO_TODAY_QUOTES
-
-        elif not has_today_trades and drop_no_trades_today:
-            c["reject_code"] = REJECTED.NO_TODAY_TRADES
-
         return opt_ticker, c, timing
 
-    opt_tickers = all_contracts.filter(pl.col("reject_code") == REJECTED.USED)["ticker"].to_list()
+    used = all_contracts.filter(pl.col("reject_code") == REJECTED.USED)
+    opt_tickers = used["ticker"].to_list()
+    shares = used["shares_per_contract"].to_list()
+    bad = [t for t, s in zip(opt_tickers, shares, strict=True) if s is None or s <= 0]
+    verify(not bad, lambda: f"{underlying} {d}: contracts without a positive shares_per_contract: {bad[:5]}")
 
     jcpool = pool_config.pool()
     used_ticker_data = []
     tme = verbose.timer()
     timing = None
-    for opt_ticker, opt_data, ctiming in jcpool.parallel( jcpool.delayed(fetch_option_data)(opt_ticker, d, prev_d=context.prev_d, drop_no_trades_today=drop_no_trades_today ) for opt_ticker in opt_tickers ):
+    for opt_ticker, opt_data, ctiming in jcpool.parallel( jcpool.delayed(fetch_option_data)(opt_ticker, n_shares, d, prev_d=context.prev_d, drop_no_trades_today=drop_no_trades_today ) for opt_ticker, n_shares in zip(opt_tickers, shares, strict=True) ):
         timing = ctiming if timing is None else (timing.add(ctiming))
         if tme.interval_test(1):
             verbose.report( 1, lambda: f"\rFiltering {len(used_ticker_data) + 1}/{len(all_contracts)} contracts: {int((len(used_ticker_data) + 1) * 100 // len(all_contracts))}%: {opt_ticker}...", end="" )
