@@ -7,7 +7,8 @@ the number of options and expiries fitted and the number of quotes outside bid/a
 
     python -m openqdata.widb.verify SPX --population all --smoothness 0.1
 
-Nothing is downloaded or fitted; every day is read with ``cacheonly``. The command reports days missing locally, days
+Nothing is downloaded or fitted; every day is read with ``cacheonly``. ``--period`` or ``--date`` restrict the check to
+some reference days, for a partial copy such as the one-day trial. The command reports days missing locally, days
 whose option or expiry counts differ (which points to different input data or pipeline versions), and days whose share
 of quotes within bid/ask differs by more than ``--tolerance`` percentage points. Small differences in that share are
 expected: the solvers' optimum depends slightly on solver versions and thread counts. It exits with status 1 if any
@@ -87,6 +88,17 @@ def _within_percent(frame: pd.DataFrame) -> pd.Series:
     return 100. * (1. - frame["num_outside"] / frame["num_options"].where(frame["num_options"] > 0))
 
 
+def restrict(reference: pd.DataFrame, *, period: tuple[dt.date, dt.date] | None = None, dates: list[dt.date] | None = None) -> pd.DataFrame:
+    """The reference days within ``period`` (inclusive) and, if given, among ``dates``: to check part of a copy."""
+    keep = pd.Series(True, index=reference.index)
+    if period is not None:
+        keep &= (reference.index >= period[0]) & (reference.index <= period[1])
+    if dates:
+        keep &= reference.index.isin(set(dates))
+    verify_inp(keep.any(), lambda: "No reference days in the requested dates")
+    return reference[keep.to_numpy()]
+
+
 def compare(local: pd.DataFrame, reference: pd.DataFrame, *, tolerance: float = 1.) -> dict:
     """
     Compare local counts with the reference over the reference's days.
@@ -122,8 +134,10 @@ def _dates(dates: list[dt.date]) -> str:
 @click.option("--smoothness", type=float, default=0.1, show_default=True, help="Smoothness; 0 is the linear surface")
 @click.option("--tolerance", type=float, default=1., show_default=True, help="Allowed difference of the daily share within bid/ask, in percentage points")
 @click.option("--workers", default=_cli_defaults.workers, type=int, help="Number of workers")
+@click.option("--period", nargs=2, type=click.DateTime(formats=["%Y-%m-%d"]), default=None, metavar="START END", help="Check only the reference days in this period")
+@click.option("--date", "dates", multiple=True, type=click.DateTime(formats=["%Y-%m-%d"]), help="Check only this date; repeat for several")
 @click.option("--write", type=click.Path(dir_okay=False, path_type=Path), default=None, help="Write the local counts of the published period to this file instead of checking")
-def main(ticker: str, population: str, smoothness: float, tolerance: float, workers: int, write: Path | None):
+def main(ticker: str, population: str, smoothness: float, tolerance: float, workers: int, period, dates, write: Path | None):
     """Check the stored WIDB fits of TICKER against the published reference counts."""
     smoothness = None if smoothness == 0. else smoothness
     if write is not None:
@@ -132,6 +146,8 @@ def main(ticker: str, population: str, smoothness: float, tolerance: float, work
         click.echo(f"Wrote {len(local)} days to {write}")
         return
     reference = read_reference(ticker, population, smoothness)
+    if period or dates:
+        reference = restrict(reference, period=(period[0].date(), period[1].date()) if period else None, dates=[d.date() for d in dates])
     local = stored_days(ticker, DateRange(min(reference.index), max(reference.index), exclude_half_days=False),
                         population=population, smoothness=smoothness, workers=workers)
     result = compare(local, reference, tolerance=tolerance)

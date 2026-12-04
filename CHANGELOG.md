@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `widb.verify` takes `--date` and `--period` to check part of a copy, such as the one-day trial.
+
 ## 0.3.1
 
 - Fixed: `--refresh` of the batch command fitted each model twice, recomputed the cleaned day, and for the reduced set also refitted the linear full-book fit it is selected from. It now refits each model once and reads its inputs from the cache. `fit_sanos_day` accepts a precomputed `selected`.

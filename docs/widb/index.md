@@ -31,6 +31,8 @@ fitted = fit_sanos_model_day("SPX", date(2025, 8, 28), fit_config(0.1), override
 print(fitted["stats"]["num_options"], "options,", 1 - fitted["stats"]["fraction_outside"], "within bid/ask")
 ```
 
+`python -m openqdata.widb.verify SPX --population flt --smoothness 0.1 --date 2025-08-28` checks that day against the published reference.
+
 **2. Download and clean the days.** WRDS allows at most four connections, hence four workers:
 
 ```sh

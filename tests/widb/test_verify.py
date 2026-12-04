@@ -45,3 +45,12 @@ def test_published_reference_covers_the_period(population, smoothness):
     assert len(reference) == 5193
     assert (min(reference.index), max(reference.index)) == (dt.date(2005, 1, 3), dt.date(2025, 8, 29))
     assert (reference["num_outside"] <= reference["num_options"]).all()
+
+
+def test_check_can_be_restricted_to_some_days():
+    from openqdata.widb.verify import restrict
+    assert list(restrict(REFERENCE, dates=[D2]).index) == [D2]
+    assert list(restrict(REFERENCE, period=(D2, D3)).index) == [D2, D3]
+    assert list(restrict(REFERENCE, period=(D1, D2), dates=[D2, D3]).index) == [D2]
+    with pytest.raises(ValueError, match="No reference days"):
+        restrict(REFERENCE, dates=[dt.date(2024, 1, 1)])
