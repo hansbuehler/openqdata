@@ -1,6 +1,6 @@
 # Massive
 
-`openqdata.massive` wraps the [Massive](https://massive.com) REST API for stock and option trades, quotes, bars, contracts and corporate actions. Option tickers carry the `O:` prefix, for example `O:SPY240624C00462000`.
+`openqdata.massive` wraps the [Massive](https://massive.com) REST API for stock and option trades, quotes, bars, contracts and corporate actions. Option tickers carry the `O:` prefix, for example `O:SPY240624C00545000`.
 
 ```python
 from datetime import date
@@ -23,7 +23,7 @@ from openqdata.massive import MassiveClient
 
 client = MassiveClient()
 d = date(2024, 6, 17)
-for ticker in ("SPY", "O:SPY240624C00462000"):
+for ticker in ("SPY", "O:SPY240624C00545000"):
     summary = client.fetch_day_summary(ticker, d, adjusted=True)
     trades = client.fetch_trades(ticker, d)
     quotes = client.fetch_quotes(ticker, d)
