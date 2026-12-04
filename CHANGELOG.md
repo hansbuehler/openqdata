@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.1
 
 - Fixed: `--refresh` of the batch command fitted each model twice, recomputed the cleaned day, and for the reduced set also refitted the linear full-book fit it is selected from. It now refits each model once and reads its inputs from the cache. `fit_sanos_day` accepts a precomputed `selected`.
 - Fixed: `fit_statistics` reported days as missing when the model was stored but the quotes of one option set were not (in particular the reduced set without the linear full-book fit). Such days are kept, with NaN for that set and a warning.

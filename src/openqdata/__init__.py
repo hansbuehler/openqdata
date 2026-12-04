@@ -9,7 +9,7 @@ from openqdata.env import Environment, Locations, env
 
 __all__ = ["CacheController", "CacheMode", "Context", "Environment", "Locations", "PrettyObject", "SubDir", "env", "version"]
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 # Discover optional openqdata extension packages in separate installations.
 __path__ = extend_path(__path__, __name__)
