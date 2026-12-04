@@ -183,7 +183,7 @@ def main() -> None:
             t = market.index_of_calendar_dte(cdte)
         except LookupError as error:
             print(f"SKIP {day_str} {cdte} DTE: {error}. The default ExpiryFilter drops expiries with fewer than "
-                  "10 traded strikes; try --relax-expiry-filter --live.")
+                  "10 traded strikes; try --relax-expiry-filter.")
             continue
         print(f"{day_str}: fitting {market.head(t + 1).num_options} options in {t + 1} expiries; "
               f"plotting {market.labels[t]} ({market.cdte[t]} DTE, {market.bdte[t]:g} business days)", flush=True)
