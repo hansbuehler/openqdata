@@ -1,0 +1,50 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "openqdata"
+version = "0.3.2"
+license = "PolyForm-Noncommercial-1.0.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{name = "Hans Buehler"}]
+readme = "README.md"
+description = "Systematic access to cached quantitative market data for academic research"
+requires-python = ">=3.12,<3.15"
+classifiers = [
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+]
+dependencies = [
+  "cdxcore>=0.1.97", "numpy>=1.26", "scipy>=1.12", "pandas>=2.2", "polars>=1", "pyarrow", "matplotlib",
+  "requests", "urllib3", "prettytable", "click>=8", "pandas-market-calendars>=4.4",
+  "cvxpy", "highspy",
+  "wrds>=3.2; python_version < '3.14'", "sqlalchemy>=2", "psycopg2-binary>=2.9", "massive>=2.5", "yfinance>=1.3",
+]
+
+[project.urls]
+Repository = "https://github.com/hansbuehler/openqdata"
+
+[project.optional-dependencies]
+test = ["pytest>=8.2", "ruff", "build"]
+docs = ["sphinx>=8", "myst-parser"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["openqdata*"]
+
+[tool.setuptools.package-data]
+"openqdata.widb" = ["reference/*.csv"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["-ra", "--import-mode=importlib"]
+pythonpath = ["src"]
+
+[tool.ruff]
+target-version = "py312"
+extend-exclude = ["*.ipynb"]
+
+[tool.ruff.lint]
+select = ["I"]
