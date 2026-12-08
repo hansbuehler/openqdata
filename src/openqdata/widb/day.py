@@ -123,6 +123,7 @@ RAW_PER_DAY_FIELDS = {'ticker','date','spot','spot_prev'}
 RAW_PER_EXPIRY_FIELDS = {'expiry_id','expiry','bdte','tte_y','is_am','fwd_ref','df'}
 
 IRREGULAR_EXPIRES = {
+    dt.date(2018,12,5),  # market closed (national day of mourning); expiries on that date are dropped on every day
     dt.date(2025,1,9)    # SPX 2025-01-10 expiry was announced on 2025-01-09, which is the same day as the 2025-01-10 expiry, leading to data issues. We consider this an irregular expiry and drop it by default. If you want to keep it, please set RawDayFilter.drop_irregular_expiries to False and add the date to the BAD data sets if you confirm the data quality is sufficient.    
 }
 

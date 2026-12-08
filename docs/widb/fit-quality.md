@@ -25,13 +25,13 @@ Daily values are averaged with each day counting once, whatever its size.
 
 ## Results for SPX
 
-All 5,193 days from 2005-01-03 to 2025-08-29 have a fit for both sets at every level; no day failed.
+All 5,195 days from 2005-01-03 to 2025-08-29 have a fit for both sets at every level; no day failed.
 
 ### Measured on the full book
 
 | Smoothness | Model fitted to the full book | Model fitted to the reduced set |
 |---:|---:|---:|
-| 0 (linear) | 97.74% | 61.79% |
+| 0 (linear) | 97.74% | 61.78% |
 | 0.1 | 98.46% | 67.71% |
 | 0.25 | 94.21% | 65.74% |
 
@@ -51,22 +51,22 @@ Mean daily share of the reduced set's quotes within bid/ask. On the same quotes,
 
 | Fitted to | Smoothness | Days | Reweighted | Days under 90% | Days under 75% | Worst day | Mean excess (half-spreads) | Median of daily median excess | Median options |
 |---|---:|---:|---:|---:|---:|---|---:|---:|---:|
-| full book | 0 | 5,193 | 0 | 2 | 0 | 2006-01-31, 86.8% | 0.384 | 0.132 | 1,473 |
-| full book | 0.1 | 5,193 | 5 | 4 | 0 | 2020-03-16, 79.4% | 0.189 | 0.107 | 1,473 |
-| full book | 0.25 | 5,193 | 133 | 727 | 84 | 2020-03-16, 50.2% | 0.594 | 0.200 | 1,473 |
-| reduced set | 0 | 5,193 | 0 | 2 | 0 | 2006-01-31, 85.5% | 0.341 | 0.041 | 568 |
-| reduced set | 0.1 | 5,193 | 3 | 3 | 0 | 2006-01-31, 85.5% | 0.290 | 0.000 | 568 |
-| reduced set | 0.25 | 5,193 | 173 | 613 | 153 | 2019-10-09, 42.7% | 0.794 | 0.353 | 568 |
+| full book | 0 | 5,195 | 0 | 2 | 0 | 2006-01-31, 86.8% | 0.384 | 0.132 | 1,474 |
+| full book | 0.1 | 5,195 | 5 | 4 | 0 | 2020-03-16, 79.4% | 0.189 | 0.107 | 1,474 |
+| full book | 0.25 | 5,195 | 133 | 727 | 84 | 2020-03-16, 50.2% | 0.594 | 0.200 | 1,474 |
+| reduced set | 0 | 5,195 | 0 | 2 | 0 | 2006-01-31, 85.5% | 0.340 | 0.041 | 569 |
+| reduced set | 0.1 | 5,195 | 3 | 3 | 0 | 2006-01-31, 85.5% | 0.290 | 0.000 | 569 |
+| reduced set | 0.25 | 5,195 | 173 | 613 | 153 | 2019-10-09, 42.7% | 0.794 | 0.353 | 569 |
 
 ### Run time
 
 | Fitted to | Smoothness | Median fit time per day | Total fit time | Wall time, 12 workers |
 |---|---:|---:|---:|---:|
 | full book | 0 | 1.3 s | 12 h | 1.0 h |
-| full book | 0.1 | 26.1 s | 440 h | 29.6 h |
-| full book | 0.25 | 4.3 s | 287 h | 24.0 h |
+| full book | 0.1 | 26.2 s | 444 h | 29.6 h |
+| full book | 0.25 | 4.3 s | 289 h | 24.0 h |
 | reduced set | 0 | 0.2 s | 0.4 h | 0.05 h |
-| reduced set | 0.1 | 0.9 s | 2.4 h | 0.23 h |
+| reduced set | 0.1 | 0.9 s | 2.5 h | 0.23 h |
 | reduced set | 0.25 | 0.5 s | 1.3 h | 0.13 h |
 
 Fit time is the solver time of the per-expiry and surface fits; wall time is the batch command's elapsed time for the whole history, including data loading. The full-book fits at 0.1 and 0.25 ran while other jobs shared the machine for long stretches, so their times are on the high side. The reduced set takes minutes for all 21 years against one to thirty hours for the full book.
@@ -97,9 +97,9 @@ The detailed figures below have one column per smoothness. Their first two rows 
 
 ## Results for RUT and NDX
 
-RUT and NDX books are much smaller than SPX books: the median day has 362 (RUT) and 420 (NDX) quotes in the full book, against 1,473 for SPX. Their fits are correspondingly faster.
+RUT and NDX books are much smaller than SPX books: the median day has 362 (RUT) and 420 (NDX) quotes in the full book, against 1,474 for SPX. Their fits are correspondingly faster.
 
-**Days.** Of the 5,195 business days, 2009-02-20 is excluded for RUT (no forward for one expiry; see [excluded dates](#excluded-dates)).
+**Days.** Of the 5,197 business days, 2009-02-20 is excluded for RUT (no forward for one expiry; see [excluded dates](#excluded-dates)).
 
 **Days that are not fitted.** The cleaning keeps a share of each day's OptionMetrics options: typically 52% for SPX, 29% for RUT and 27% for NDX (median day). The largest part of the rest (46% for SPX, 59% for RUT, 71% for NDX) is removed by the [expiry filter](pipeline.md#2-validation-and-enrichment-expiryfilter-and-enrich_day), which drops expiries with fewer than ten strikes where a call or put traded, or fewer than four where both traded. Days on which the cleaning keeps less than 3% of the options are not fitted: the pipeline is not designed for books that thin. This applies to 102 RUT days, nearly all in 2005, and 2 NDX days in 2005; on each of them no quote is left. Every other day keeps at least 3.3% of its options and is fitted. On 21 further RUT days the full book (13 to 23 options) is fitted but is too small for the reduced-set selection.
 
@@ -109,9 +109,9 @@ These days are counted in no table below.
 
 | Smoothness | RUT, fitted to the full book | RUT, fitted to the reduced set | NDX, fitted to the full book | NDX, fitted to the reduced set |
 |---:|---:|---:|---:|---:|
-| 0 (linear) | 98.96% | 75.88% | 98.48% | 67.85% |
-| 0.1 | 99.46% | 83.54% | 99.07% | 76.48% |
-| 0.25 | 98.81% | 84.89% | 98.08% | 77.67% |
+| 0 (linear) | 98.96% | 75.88% | 98.48% | 67.84% |
+| 0.1 | 99.46% | 83.54% | 99.07% | 76.47% |
+| 0.25 | 98.81% | 84.89% | 98.08% | 77.66% |
 
 ### Measured on the reduced set
 
@@ -125,18 +125,18 @@ These days are counted in no table below.
 
 | Index | Fitted to | Smoothness | Days | Reweighted | Days under 90% | Days under 75% | Worst day | Mean excess (half-spreads) | Median options |
 |---|---|---:|---:|---:|---:|---:|---|---:|---:|
-| RUT | full book | 0 | 5,092 | 0 | 4 | 0 | 2006-09-06, 85.7% | 0.803 | 362 |
-| RUT | full book | 0.1 | 5,092 | 1 | 1 | 0 | 2006-09-06, 78.6% | 0.229 | 362 |
-| RUT | full book | 0.25 | 5,092 | 0 | 27 | 0 | 2020-06-12, 79.5% | 0.216 | 362 |
-| RUT | reduced set | 0 | 5,071 | 0 | 0 | 0 | 2005-09-06, 90.9% | 0.624 | 193 |
-| RUT | reduced set | 0.1 | 5,071 | 1 | 1 | 0 | 2009-10-22, 86.8% | 0.175 | 193 |
-| RUT | reduced set | 0.25 | 5,071 | 2 | 48 | 2 | 2005-07-26, 45.5% | 0.358 | 193 |
-| NDX | full book | 0 | 5,193 | 0 | 21 | 0 | 2005-01-07, 80.0% | 0.824 | 420 |
-| NDX | full book | 0.1 | 5,193 | 9 | 9 | 0 | 2005-01-07, 80.0% | 0.242 | 420 |
-| NDX | full book | 0.25 | 5,193 | 4 | 91 | 2 | 2020-03-20, 68.3% | 0.200 | 420 |
-| NDX | reduced set | 0 | 5,193 | 0 | 3 | 0 | 2005-02-04, 83.3% | 0.343 | 108 |
-| NDX | reduced set | 0.1 | 5,193 | 6 | 5 | 0 | 2005-02-02, 76.9% | 0.161 | 108 |
-| NDX | reduced set | 0.25 | 5,193 | 2 | 113 | 2 | 2022-03-29, 62.2% | 0.384 | 108 |
+| RUT | full book | 0 | 5,094 | 0 | 4 | 0 | 2006-09-06, 85.7% | 0.803 | 362 |
+| RUT | full book | 0.1 | 5,094 | 1 | 1 | 0 | 2006-09-06, 78.6% | 0.229 | 362 |
+| RUT | full book | 0.25 | 5,094 | 0 | 27 | 0 | 2020-06-12, 79.5% | 0.216 | 362 |
+| RUT | reduced set | 0 | 5,073 | 0 | 0 | 0 | 2005-09-06, 90.9% | 0.624 | 193 |
+| RUT | reduced set | 0.1 | 5,073 | 1 | 1 | 0 | 2009-10-22, 86.8% | 0.175 | 193 |
+| RUT | reduced set | 0.25 | 5,073 | 2 | 48 | 2 | 2005-07-26, 45.5% | 0.358 | 193 |
+| NDX | full book | 0 | 5,195 | 0 | 21 | 0 | 2005-01-07, 80.0% | 0.823 | 420 |
+| NDX | full book | 0.1 | 5,195 | 9 | 9 | 0 | 2005-01-07, 80.0% | 0.242 | 420 |
+| NDX | full book | 0.25 | 5,195 | 4 | 91 | 2 | 2020-03-20, 68.3% | 0.200 | 420 |
+| NDX | reduced set | 0 | 5,195 | 0 | 3 | 0 | 2005-02-04, 83.3% | 0.343 | 108 |
+| NDX | reduced set | 0.1 | 5,195 | 6 | 5 | 0 | 2005-02-02, 76.9% | 0.161 | 108 |
+| NDX | reduced set | 0.25 | 5,195 | 2 | 113 | 2 | 2022-03-29, 62.2% | 0.384 | 108 |
 
 ### Run time
 
@@ -147,8 +147,8 @@ These days are counted in no table below.
 | RUT | full book | 0.25 | 0.24 s | 2.0 h | 0.19 h |
 | RUT | reduced set | 0, 0.1, 0.25 | 0.07–0.17 s | 0.6 h | 0.13 h |
 | NDX | full book | 0 | 0.16 s | 1.9 h | in the reduced-set pass |
-| NDX | full book | 0.1 | 0.70 s | 39.0 h | 3.27 h |
-| NDX | full book | 0.25 | 0.44 s | 21.6 h | 1.82 h |
+| NDX | full book | 0.1 | 0.70 s | 39.2 h | 3.27 h |
+| NDX | full book | 0.25 | 0.44 s | 21.7 h | 1.82 h |
 | NDX | reduced set | 0, 0.1, 0.25 | 0.05–0.09 s | 0.3 h | 0.22 h |
 
 The reduced set is selected from the linear full-book fit, so the first reduced-set pass also computes that fit. The median times are small, but the largest books of 2024–2025 dominate the totals at 0.1 and 0.25: NDX books then have over 2,000 quotes. Downloading and cleaning both indices for 2005–2025 took 14 minutes with four WRDS connections.

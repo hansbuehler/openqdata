@@ -312,7 +312,7 @@ def test_blacklisted_day_never_reaches_provider(monkeypatch) -> None:
 
     for name in ["__init__", "lookup_secid", "options", "forwards", "zero_curve", "spot_price"]:
         monkeypatch.setattr(WIDBClient, name, blocked)
-    bad_day = date(2025, 1, 8)
+    bad_day = date(2007, 11, 12)   # no zero curve: excluded
     with pytest.raises(IndexError, match="BAD.DAYS_ALL"):
         collect_raw_day("SPX", bad_day, RawDayFilter(), override_cache_mode="off", verbose=QUIET)
     empty = collect_raw_day("SPX", bad_day, RawDayFilter(), raise_if_bad_day=False, override_cache_mode="off", verbose=QUIET)

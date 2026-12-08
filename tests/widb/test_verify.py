@@ -37,7 +37,7 @@ def test_share_within_bid_ask_uses_the_tolerance():
     assert compare(local, REFERENCE)["max_within_difference"] == pytest.approx(1.)
 
 
-@pytest.mark.parametrize("ticker,days", [("SPX", 5193), ("RUT", 5194), ("NDX", 5195)])
+@pytest.mark.parametrize("ticker,days", [("SPX", 5195), ("RUT", 5196), ("NDX", 5197)])
 @pytest.mark.parametrize("population", ["all", "flt"])
 @pytest.mark.parametrize("smoothness", [None, .1, .25])
 def test_published_reference_covers_the_period(ticker, days, population, smoothness):

@@ -47,7 +47,7 @@ Every stage is cached by ticker, date and configuration. Stages 3 and 4 run for 
 |---|---|
 | Known bad inputs | Exclude dates in `BAD.DAYS_ALL` / `BAD.DAYS_TICKER` and symbols in `BAD.OPTIONS` / `BAD.OPTIONS_BY_DATE`. A bad day raises; `raise_if_bad_day=False` returns an empty frame instead. |
 | Same-day expiry | Remove quotes expiring on the observation date. |
-| Irregular expiry | Remove expiry dates in `IRREGULAR_EXPIRES`, for example the 2025-01-09 market closure. |
+| Irregular expiry | Remove expiry dates in `IRREGULAR_EXPIRES`, on every day: market closures on an expiry date (2018-12-05, 2025-01-09). The days before such a closure are fitted without those expiries. |
 | Missing, locked or crossed quotes | Remove rows with a missing bid or ask, or `bid >= ask`. |
 | Bid floor | Keep `bid > 0.011` in cash-price units, separately for calls and puts, before pairing. |
 | Settlement flag | Keep provider `ss_flag == "0"`. AM-settled options are kept. |

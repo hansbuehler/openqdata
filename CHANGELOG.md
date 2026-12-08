@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.4
+
+- WIDB: 2018-12-04 and 2025-01-08 are no longer excluded. Expiries on the market closures 2018-12-05 and 2025-01-09 are dropped on every day instead, so the days before the closures are fitted. SPX, RUT and NDX fits, `widb.verify` references and the interpolation-quality page include both days.
+- WIDB: dropping the 2018-12-05 expiries changes 21 SPX days (2018-10-30 to 2018-12-03) and 15 NDX days (2018-11-07 to 2018-11-28). The cache version is unchanged; copies built with an earlier release should refit those days (`python -m openqdata.widb.day` and `python -m openqdata.widb.arbfree` with `--refresh`), which `widb.verify` otherwise reports as different option or expiry counts.
+
 ## 0.3.3
 
 - `fitstats --within-only` leaves the mean-excess row out of the fit-scope figure.
