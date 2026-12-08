@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.3
 
 - `fitstats --within-only` leaves the mean-excess row out of the fit-scope figure.
 - WIDB benchmark data for RUT and NDX, 2005–2025, at smoothness 0, 0.1 and 0.25 for both option sets: results on the interpolation-quality page and `widb.verify` reference counts in the package.

@@ -22,13 +22,13 @@ A pending publisher creates the PyPI project on its first successful upload; it 
 
 1. Update both `[project].version` in `pyproject.toml` and `openqdata.__version__` in `src/openqdata/__init__.py` to the same unused version.
 2. Merge the change into `main` and let the offline CI checks pass.
-3. Tag that commit with `v` followed by the exact package version. For example, for version `0.3.2`:
+3. Tag that commit with `v` followed by the exact package version. For example, for version `0.3.3`:
 
    ```sh
    git switch main
    git pull --ff-only
-   git tag -a v0.3.2 -m 'openqdata 0.3.2'
-   git push origin v0.3.2
+   git tag -a v0.3.3 -m 'openqdata 0.3.3'
+   git push origin v0.3.3
    ```
 
 4. In GitHub Actions, the `release` workflow reruns the offline tests and import checks on Python 3.12, 3.13 and 3.14. It then verifies main-branch ancestry and the version/tag match, builds a source distribution and wheel, validates their metadata and README with `twine check --strict`, and installs the wheel for an isolated import check.
@@ -37,7 +37,7 @@ A pending publisher creates the PyPI project on its first successful upload; it 
 After publication, users can install the release with:
 
 ```sh
-python -m pip install openqdata==0.3.2
+python -m pip install openqdata==0.3.3
 ```
 
 PyPI releases cannot be overwritten with different files; changes require a new version. Building a release does not access licensed caches or regenerate data. The distributions contain the package, documentation and synthetic offline test inputs; benchmark extensions and datasets remain separately distributed.
