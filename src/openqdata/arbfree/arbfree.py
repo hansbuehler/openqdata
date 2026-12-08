@@ -59,6 +59,10 @@ from openqdata.biz_calendar import DAYS_PER_YEAR, ONE_MINUTE
 EARLY_STOP_MIN_WITHIN = 0.9
 
 
+
+class BoundaryStrikeError(RuntimeError):
+    """No strike at intrinsic value can be placed below or above an expiry's quotes (see :meth:`MkArbFree.make_extended_strikes`)."""
+
 @version("0.81")
 class ArbFreePricer(PrettyObject):
     """
@@ -666,12 +670,17 @@ class MkArbFree:
                 verbose.write(lambda : f"\r{local_message()}: Skipping expiry since it has fewer than {self.min_strikes_per_expiry} strikes.")
                 continue
 
-            xstrikes_t, mask_t, notice = self.make_extended_strikes( strikes_t,
-                                                                     bids=bids[t], 
-                                                                     asks=asks[t], 
-                                                                     prev_lower = r.xstrikes[-1][0] if len(r.xstrikes) > 0 else None,
-                                                                     prev_upper = r.xstrikes[-1][-1] if len(r.xstrikes) > 0 else None,
-                                                                     message_context = local_message)
+            try:
+                xstrikes_t, mask_t, notice = self.make_extended_strikes( strikes_t,
+                                                                         bids=bids[t], 
+                                                                         asks=asks[t], 
+                                                                         prev_lower = r.xstrikes[-1][0] if len(r.xstrikes) > 0 else None,
+                                                                         prev_upper = r.xstrikes[-1][-1] if len(r.xstrikes) > 0 else None,
+                                                                         message_context = local_message)
+            except BoundaryStrikeError as error:
+                # e.g. an expiry quoted only deep in the money, at intrinsic value: drop it, like an expiry with too few strikes
+                verbose.write(lambda : f"\r{error} Skipping expiry.")
+                continue
             assert not xstrikes_t is None, "Internal error: xstrikes_t is None."
             if not notice is None:
                 verbose.write(lambda : notice() + ": ", head=False, end='')
@@ -1449,7 +1458,7 @@ class MkArbFree:
                     break
                 lower_k = None
         if ileft == N-2 or lower_k is None:
-            raise RuntimeError(f"{message()}Could not find consistent initial strike for this expiry.")
+            raise BoundaryStrikeError(f"{message()}Could not find consistent initial strike for this expiry.")
         upper_k = None
         for iright in range(N-2,ileft-1,-1):
             C_Nm1  = mid_t[iright]
@@ -1463,7 +1472,7 @@ class MkArbFree:
                     break
                 upper_k = None  
         if iright <= ileft or upper_k is None:
-            raise RuntimeError(f"{message()}Could not find consistent terminal strike for this expiry.")
+            raise BoundaryStrikeError(f"{message()}Could not find consistent terminal strike for this expiry.")
 
         if ileft > 0 or iright < N-2:
             slc         = slice( ileft, iright+1 )

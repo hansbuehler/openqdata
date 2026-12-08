@@ -30,6 +30,7 @@ widb/pipeline
 widb/fit-quality
 widb/forwards
 widb/fields
+widb/thin-names
 widb/glossary
 widb/client
 ```

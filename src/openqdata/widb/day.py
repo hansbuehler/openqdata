@@ -811,6 +811,7 @@ def enrich_day( ticker : str, d : dt.date, raw_data : pd.DataFrame|None = None, 
     put_live    = put_log_vol > 0 if expiry_filter.liquidity == "traded" else put_log_oi > 0
     call_live   = call_log_vol > 0 if expiry_filter.liquidity == "traded" else call_log_oi > 0
     either_cp   = put_live | call_live
+    live_label  = "traded" if expiry_filter.liquidity == "traded" else "open-interest"
     both_cp     = put_live & call_live
     df_ref      = data['df'].to_numpy().astype(np.float64)
     strike      = data['strike'].to_numpy().astype(np.float64)
@@ -866,10 +867,10 @@ def enrich_day( ticker : str, d : dt.date, raw_data : pd.DataFrame|None = None, 
         is_valid        = arrays.is_valid[mask] # starts False
 
         if np.sum( both_cp[mask] ) < expiry_filter.num_min_both_traded:
-            dropped_expiries.append(f"{strid} (insufficient traded strikes)")
+            dropped_expiries.append(f"{strid} (insufficient {live_label} strikes)")
             continue
         if np.sum(either_cp[mask]) < expiry_filter.num_min_either_traded:
-            dropped_expiries.append(f"{strid} (insufficient traded options)")
+            dropped_expiries.append(f"{strid} (insufficient {live_label} options)")
             continue
         # From about six months out the zero-curve discount factor can be inconsistent with the quotes'
         # own put-call parity rate; move it only as far as needed for one forward to reconcile every strike.
@@ -929,11 +930,11 @@ def enrich_day( ticker : str, d : dt.date, raw_data : pd.DataFrame|None = None, 
             is_valid[:] = False
             continue
         if np.sum( both_cp[mask][is_valid] ) < expiry_filter.num_min_both_traded:
-            dropped_expiries.append(f"{strid} (insufficient traded strikes post filtering)")
+            dropped_expiries.append(f"{strid} (insufficient {live_label} strikes post filtering)")
             is_valid[:] = False
             continue
         if np.sum(either_cp[mask][is_valid]) < expiry_filter.num_min_either_traded:
-            dropped_expiries.append(f"{strid} (insufficient traded options post filtering)")
+            dropped_expiries.append(f"{strid} (insufficient {live_label} options post filtering)")
             is_valid[:] = False
             continue
 

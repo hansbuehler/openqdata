@@ -70,3 +70,14 @@ def test_hard_fit_marginally_outside_bid_ask_masks_the_quote(monkeypatch) -> Non
     j = len(strikes[0]) // 2
     assert baseline[j] and not model.masks[0][j]                  # only the missed quote is masked in addition
     assert np.array_equal(np.delete(model.masks[0], j), np.delete(baseline, j))
+
+
+def test_expiry_without_a_boundary_strike_is_dropped_not_fatal() -> None:
+    """An expiry quoted only deep in the money, at intrinsic value, admits no boundary strike: drop it, fit the rest."""
+    expiries, strikes, bids, asks = surface_sample(False)
+    k = np.linspace(.79, .90, 8)
+    t_new = float(expiries[-1]) * 1.5
+    deep_bid, deep_ask = (1. - k) + 1e-5, (1. - k) + 1.1e-2
+    model = MkArbFree(smoothness=None)(np.append(expiries, t_new), list(strikes) + [k], list(bids) + [deep_bid], list(asks) + [deep_ask],
+                                       verbose=Context.quiet)
+    assert len(model.expiries) == len(expiries) and t_new not in set(model.expiries.tolist())
