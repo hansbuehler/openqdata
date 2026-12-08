@@ -609,6 +609,7 @@ class ExpiryFilter:
     num_min_either_traded : int = 10       # Drop expiries with less than this number of either calls or puts traded for a given strike.
     num_min_both_traded   : int = 4        # Drop expiries with less than this number of both calls and puts traded for a given strike.q
     liquidity             : str = "traded" # What makes a strike count for the two thresholds and the forward weights: "traded" (volume) or "open_interest".
+    forward_weighting     : str = "spread" # Forward weights: "spread" (inverse parity spread) or "kernel" (inverse spread times a Gaussian kernel in NMS5 around a first forward).
     min_pure_spread       : float = 1E-6
     min_implied_vol       : float = 0.01
     max_implied_vol       : float = 5.0
@@ -617,18 +618,20 @@ class ExpiryFilter:
         verify_inp(self.num_min_either_traded >= 0, lambda : f"'num_min_either_traded' must be non-negative, found {self.num_min_either_traded}")
         verify_inp(self.num_min_both_traded >= 0, lambda : f"'num_min_both_traded' must be non-negative, found {self.num_min_both_traded}")
         verify_inp(self.liquidity in ("traded", "open_interest"), lambda : f"'liquidity' must be 'traded' or 'open_interest', found {self.liquidity!r}")
+        verify_inp(self.forward_weighting in ("spread", "kernel"), lambda : f"'forward_weighting' must be 'spread' or 'kernel', found {self.forward_weighting!r}")
         verify_inp(self.min_pure_spread > 0, lambda : f"'min_pure_spread' must be positive, found {self.min_pure_spread}")
         verify_inp(self.min_implied_vol > 0, lambda : f"'min_implied_vol' must be positive, found {self.min_implied_vol}")
         verify_inp(self.max_implied_vol > self.min_implied_vol, lambda : f"'max_implied_vol' must be greater than 'min_implied_vol', found max_implied_vol={self.max_implied_vol} and min_implied_vol={self.min_implied_vol}")
 
     def __str__(self):#by convention use a some what readable string with comma separated key=value pairs
         return f"nat,eth={self.num_min_either_traded},bth={self.num_min_both_traded},mps={self.min_pure_spread},miv={self.min_implied_vol},xiv={self.max_implied_vol}" + \
-               ("" if self.liquidity == "traded" else ",liq=oi")
+               ("" if self.liquidity == "traded" else ",liq=oi") + ("" if self.forward_weighting == "spread" else ",fw=kernel")
 
     def __unique_hash__(self, unique_hash, debug_trace) -> tuple[str, dict]:
         # Preserve the former normalize=False encoding for existing cache IDs.
         # The default liquidity is left out, so that existing cache IDs are unchanged.
-        fields = {k: v for k, v in vars(self).items() if not (k == "liquidity" and v == "traded")}
+        defaults = {"liquidity": "traded", "forward_weighting": "spread"}
+        fields = {k: v for k, v in vars(self).items() if not (k in defaults and v == defaults[k])}
         return type(self).__qualname__, fields | {"normalize": False}
 
 #: Expiries at least this many business days out may have their discount factor implied from put-call parity.
@@ -668,6 +671,32 @@ def consistent_discount_factor(strikes: np.ndarray, lower: np.ndarray, upper: np
     # just inside the interval, so that the forward window is non-empty despite rounding
     margin = 1e-3 * (d_max - d_min)
     return float(min(max(discount, d_min + margin), d_max - margin))
+
+
+def kernel_forward(dffwd_mid: np.ndarray, weights: np.ndarray, strikes: np.ndarray, df: float, tte_y: float, *,
+                   bandwidths: tuple[float, ...] = (1., 2., 4.), min_per_side: int = 2) -> float:
+    """Discounted forward as the weighted mean of the parity midpoints, with the weights localized around the money.
+
+    ``weights`` are the inverse parity spreads (zero for strikes that do not count). They are multiplied by a Gaussian kernel
+    in :data:`NMS5` moneyness around a first forward, the weighted median of the midpoints. The kernel widens through
+    ``bandwidths`` until at least ``min_per_side`` counting strikes lie within two bandwidths on each side of that forward;
+    if none does, the plain weighted mean is returned. Returns NaN if no strike counts.
+    """
+    live = weights > 0
+    if not np.any(live):
+        return float("nan")
+    order = np.argsort(dffwd_mid[live])
+    cum = np.cumsum(weights[live][order])
+    first = float(dffwd_mid[live][order][np.searchsorted(cum, 0.5 * cum[-1])])        # weighted median: robust to wing quotes
+    if not first > 0:
+        return float(np.sum(dffwd_mid * weights) / np.sum(weights))
+    z = NMS5.to_nms(strikes / (first / df), max(tte_y, 0.))
+    for h in bandwidths:
+        near = live & (np.abs(z) <= 2. * h)
+        if np.sum(near & (z < 0)) >= min_per_side and np.sum(near & (z >= 0)) >= min_per_side:
+            w = weights * np.exp(-0.5 * (z / h) ** 2)
+            return float(np.sum(dffwd_mid * w) / np.sum(w))
+    return float(np.sum(dffwd_mid * weights) / np.sum(weights))
 
 
 @version("2.0")
@@ -852,7 +881,10 @@ def enrich_day( ticker : str, d : dt.date, raw_data : pd.DataFrame|None = None, 
                 dffwd_ask[mask] = (mkt_call_ask - mkt_put_bid)[mask] + implied*k_t
                 dffwd_bid[mask] = (mkt_call_bid - mkt_put_ask)[mask] + implied*k_t
                 dffwd_mid[mask] = 0.5*(dffwd_ask[mask] + dffwd_bid[mask])   # spreads, hence weights, are unchanged
-        dffwd_t          = np.sum(dffwd_mid[mask] * dffwd_wght[mask]) / np.sum(dffwd_wght[mask]) # weighted forward for this expiry_id
+        if expiry_filter.forward_weighting == "kernel":
+            dffwd_t      = kernel_forward(dffwd_mid[mask], dffwd_wght[mask], strike[mask], df_ref[mask][0], data['tte_y'].to_numpy()[mask][0])
+        else:
+            dffwd_t      = np.sum(dffwd_mid[mask] * dffwd_wght[mask]) / np.sum(dffwd_wght[mask]) # weighted forward for this expiry_id
         # Wide wing quotes can pull the weighted mean just outside the range where every strike's call
         # and put-parity bands overlap; if that range exists, move the forward into it.
         dffwd_t          = consistent_forward(dffwd_bid[mask], dffwd_ask[mask], dffwd_t)
