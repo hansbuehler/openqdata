@@ -1,4 +1,5 @@
 """Thin European-exercise index options in 2025 (docs/widb/thin-names.md): cleaning by trades vs open interest, linear/0.1/0.25 fits; statistics only."""
+import sys
 import warnings
 
 warnings.filterwarnings("ignore")
@@ -16,7 +17,9 @@ from openqdata.widb.bad import BAD
 from openqdata.widb.day import ExpiryFilter, enrich_day
 
 TICKERS = ["MXEA", "MXEF", "XEO", "DJX", "MRUT", "XND", "XSP"]
-FILTERS = {"traded": ExpiryFilter(), "open_interest": ExpiryFilter(liquidity="open_interest", forward_weighting="kernel")}
+FILTERS = {"traded": ExpiryFilter(), "open_interest": ExpiryFilter(liquidity="open_interest", forward_weighting="kernel"),
+           "quotes": ExpiryFilter(liquidity="quotes", forward_weighting="kernel")}
+FIT = set(sys.argv[1].split(",")) if len(sys.argv) > 1 else set(FILTERS)      # rules to fit; all rules are cleaned
 
 def day(t, secid, d):
     rows = WIDBClient().options(secid, d)
@@ -30,6 +33,10 @@ def day(t, secid, d):
         out.update({f"{name}_pairs": n, f"{name}_kept_pct": 200 * n / max(len(rows), 1),
                     f"{name}_expiries": 0 if not n else int(e.expiry_id.nunique()), f"{name}_max_years": 0. if not n else float(e.tte_y.max())})
         if not n:
+            continue
+        g = e.groupby("expiry_id").agg(fwd=("fwd", "first"), ref=("fwd_ref", "first"))
+        out[f"{name}_fwd_gap_median_bp"] = float(((g.fwd / g.ref - 1).abs() * 1e4).median())
+        if name not in FIT:
             continue
         for eta in (0, 0.1, 0.25):
             try:
@@ -47,4 +54,4 @@ if __name__ == "__main__":
     for t in TICKERS:
         secid = WIDBClient().lookup_secid(t)
         res += [r for _, r in pool.parallel({d: pool.delayed(day)(t, secid, d) for d in days})]
-        pd.DataFrame(res).to_csv("thin_names.csv", index=False); print(t, "done", flush=True)
+        pd.DataFrame(res).to_csv(f"thin_names_{'_'.join(sorted(FIT))}.csv", index=False); print(t, "done", flush=True)

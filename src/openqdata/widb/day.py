@@ -608,7 +608,7 @@ class ExpiryFilter:
     """ How to filter expiries to be able to compute implied forwards """
     num_min_either_traded : int = 10       # Drop expiries with less than this number of either calls or puts traded for a given strike.
     num_min_both_traded   : int = 4        # Drop expiries with less than this number of both calls and puts traded for a given strike.q
-    liquidity             : str = "traded" # What makes a strike count for the two thresholds and the forward weights: "traded" (volume) or "open_interest".
+    liquidity             : str = "traded" # What makes a strike count for the two thresholds and the forward weights: "traded" (volume), "open_interest", or "quotes" (every paired strike: both sides quoted).
     forward_weighting     : str = "spread" # Forward weights: "spread" (inverse parity spread) or "kernel" (inverse spread times a Gaussian kernel in NMS5 around a first forward).
     min_pure_spread       : float = 1E-6
     min_implied_vol       : float = 0.01
@@ -617,7 +617,7 @@ class ExpiryFilter:
     def __post_init__(self):
         verify_inp(self.num_min_either_traded >= 0, lambda : f"'num_min_either_traded' must be non-negative, found {self.num_min_either_traded}")
         verify_inp(self.num_min_both_traded >= 0, lambda : f"'num_min_both_traded' must be non-negative, found {self.num_min_both_traded}")
-        verify_inp(self.liquidity in ("traded", "open_interest"), lambda : f"'liquidity' must be 'traded' or 'open_interest', found {self.liquidity!r}")
+        verify_inp(self.liquidity in ("traded", "open_interest", "quotes"), lambda : f"'liquidity' must be 'traded', 'open_interest' or 'quotes', found {self.liquidity!r}")
         verify_inp(self.forward_weighting in ("spread", "kernel"), lambda : f"'forward_weighting' must be 'spread' or 'kernel', found {self.forward_weighting!r}")
         verify_inp(self.min_pure_spread > 0, lambda : f"'min_pure_spread' must be positive, found {self.min_pure_spread}")
         verify_inp(self.min_implied_vol > 0, lambda : f"'min_implied_vol' must be positive, found {self.min_implied_vol}")
@@ -625,7 +625,7 @@ class ExpiryFilter:
 
     def __str__(self):#by convention use a some what readable string with comma separated key=value pairs
         return f"nat,eth={self.num_min_either_traded},bth={self.num_min_both_traded},mps={self.min_pure_spread},miv={self.min_implied_vol},xiv={self.max_implied_vol}" + \
-               ("" if self.liquidity == "traded" else ",liq=oi") + ("" if self.forward_weighting == "spread" else ",fw=kernel")
+               {"traded": "", "open_interest": ",liq=oi", "quotes": ",liq=quotes"}[self.liquidity] + ("" if self.forward_weighting == "spread" else ",fw=kernel")
 
     def __unique_hash__(self, unique_hash, debug_trace) -> tuple[str, dict]:
         # Preserve the former normalize=False encoding for existing cache IDs.
@@ -807,11 +807,16 @@ def enrich_day( ticker : str, d : dt.date, raw_data : pd.DataFrame|None = None, 
     put_log_oi   = data['mkt_put_log_open_interest'].to_numpy().astype(np.float64)
     call_log_oi  = data['mkt_call_log_open_interest'].to_numpy().astype(np.float64)
 
-    # a strike is live if it traded, or with liquidity="open_interest" if it has open interest
-    put_live    = put_log_vol > 0 if expiry_filter.liquidity == "traded" else put_log_oi > 0
-    call_live   = call_log_vol > 0 if expiry_filter.liquidity == "traded" else call_log_oi > 0
+    # a strike is live if it traded, if it has open interest (liquidity="open_interest"), or if it is quoted (liquidity="quotes":
+    # every paired strike, since the raw cleaning keeps only strikes whose call and put both have a valid two-sided quote)
+    if expiry_filter.liquidity == "traded":
+        put_live, call_live = put_log_vol > 0, call_log_vol > 0
+    elif expiry_filter.liquidity == "open_interest":
+        put_live, call_live = put_log_oi > 0, call_log_oi > 0
+    else:
+        put_live = call_live = np.ones(len(data), dtype=bool)
     either_cp   = put_live | call_live
-    live_label  = "traded" if expiry_filter.liquidity == "traded" else "open-interest"
+    live_label  = {"traded": "traded", "open_interest": "open-interest", "quotes": "quoted"}[expiry_filter.liquidity]
     both_cp     = put_live & call_live
     df_ref      = data['df'].to_numpy().astype(np.float64)
     strike      = data['strike'].to_numpy().astype(np.float64)
@@ -1009,7 +1014,11 @@ def enrich_day( ticker : str, d : dt.date, raw_data : pd.DataFrame|None = None, 
         assert np.all(arrays.call_bid[mask][is_valid] > 0.), f"Internal error: {ticker} {d}: found non-positive call bid price after enrichment for expiry {strid}. Please contact the authors with an example."
         assert np.all(arrays.call_ask[mask][is_valid] > arrays.call_bid[mask][is_valid]), f"Internal error: {ticker} {d}: found non-positive bid-ask spread {strid}. Please contact the authors with an example."
 
-        assert np.any( is_valid ), "Internal error: no valid options found after enrichment."
+        if not np.any( is_valid ):
+            # every strike failed the implied-volatility checks: drop the expiry, as for the other per-expiry checks
+            dropped_expiries.append(f"{strid} (no strikes left after the implied-volatility checks)")
+            arrays.is_valid[mask] = False
+            continue
         arrays.is_valid[mask] = is_valid ##??? why do I need to do that???
         assert np.all( is_valid == arrays.is_valid[mask] ), "Internal error: mismatch between is_valid and arrays.is_valid"
 
