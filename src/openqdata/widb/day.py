@@ -608,6 +608,7 @@ class ExpiryFilter:
     """ How to filter expiries to be able to compute implied forwards """
     num_min_either_traded : int = 10       # Drop expiries with less than this number of either calls or puts traded for a given strike.
     num_min_both_traded   : int = 4        # Drop expiries with less than this number of both calls and puts traded for a given strike.q
+    liquidity             : str = "traded" # What makes a strike count for the two thresholds and the forward weights: "traded" (volume) or "open_interest".
     min_pure_spread       : float = 1E-6
     min_implied_vol       : float = 0.01
     max_implied_vol       : float = 5.0
@@ -615,16 +616,20 @@ class ExpiryFilter:
     def __post_init__(self):
         verify_inp(self.num_min_either_traded >= 0, lambda : f"'num_min_either_traded' must be non-negative, found {self.num_min_either_traded}")
         verify_inp(self.num_min_both_traded >= 0, lambda : f"'num_min_both_traded' must be non-negative, found {self.num_min_both_traded}")
+        verify_inp(self.liquidity in ("traded", "open_interest"), lambda : f"'liquidity' must be 'traded' or 'open_interest', found {self.liquidity!r}")
         verify_inp(self.min_pure_spread > 0, lambda : f"'min_pure_spread' must be positive, found {self.min_pure_spread}")
         verify_inp(self.min_implied_vol > 0, lambda : f"'min_implied_vol' must be positive, found {self.min_implied_vol}")
         verify_inp(self.max_implied_vol > self.min_implied_vol, lambda : f"'max_implied_vol' must be greater than 'min_implied_vol', found max_implied_vol={self.max_implied_vol} and min_implied_vol={self.min_implied_vol}")
 
     def __str__(self):#by convention use a some what readable string with comma separated key=value pairs
-        return f"nat,eth={self.num_min_either_traded},bth={self.num_min_both_traded},mps={self.min_pure_spread},miv={self.min_implied_vol},xiv={self.max_implied_vol}"
+        return f"nat,eth={self.num_min_either_traded},bth={self.num_min_both_traded},mps={self.min_pure_spread},miv={self.min_implied_vol},xiv={self.max_implied_vol}" + \
+               ("" if self.liquidity == "traded" else ",liq=oi")
 
     def __unique_hash__(self, unique_hash, debug_trace) -> tuple[str, dict]:
         # Preserve the former normalize=False encoding for existing cache IDs.
-        return type(self).__qualname__, vars(self) | {"normalize": False}
+        # The default liquidity is left out, so that existing cache IDs are unchanged.
+        fields = {k: v for k, v in vars(self).items() if not (k == "liquidity" and v == "traded")}
+        return type(self).__qualname__, fields | {"normalize": False}
 
 #: Expiries at least this many business days out may have their discount factor implied from put-call parity.
 IMPLIED_DISCOUNT_MIN_BDTE = 126.
@@ -773,8 +778,11 @@ def enrich_day( ticker : str, d : dt.date, raw_data : pd.DataFrame|None = None, 
     put_log_oi   = data['mkt_put_log_open_interest'].to_numpy().astype(np.float64)
     call_log_oi  = data['mkt_call_log_open_interest'].to_numpy().astype(np.float64)
 
-    either_cp   = (put_log_vol>0)|(call_log_vol>0)
-    both_cp     = (put_log_vol>0)&(call_log_vol>0)
+    # a strike is live if it traded, or with liquidity="open_interest" if it has open interest
+    put_live    = put_log_vol > 0 if expiry_filter.liquidity == "traded" else put_log_oi > 0
+    call_live   = call_log_vol > 0 if expiry_filter.liquidity == "traded" else call_log_oi > 0
+    either_cp   = put_live | call_live
+    both_cp     = put_live & call_live
     df_ref      = data['df'].to_numpy().astype(np.float64)
     strike      = data['strike'].to_numpy().astype(np.float64)
     expiries    = data['expiry'].to_numpy()
@@ -848,7 +856,7 @@ def enrich_day( ticker : str, d : dt.date, raw_data : pd.DataFrame|None = None, 
         # Wide wing quotes can pull the weighted mean just outside the range where every strike's call
         # and put-parity bands overlap; if that range exists, move the forward into it.
         dffwd_t          = consistent_forward(dffwd_bid[mask], dffwd_ask[mask], dffwd_t)
-        if np.min(dffwd_t) < 1E-6:
+        if not np.isfinite(dffwd_t) or dffwd_t < 1E-6:
             dropped_expiries.append(f"{strid} (cannot compute implied forward)")
             continue
 
