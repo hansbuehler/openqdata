@@ -25,8 +25,6 @@ Daily values are averaged with each day counting once, whatever its size.
 
 ## Results for SPX
 
-> **Status, 2 December 2026.** Final: full book and reduced set at all three smoothness levels, from the refit with the corrected objective and the [settings per smoothness](pipeline.md#default-settings-per-smoothness).
-
 All 5,193 days from 2005-01-03 to 2025-08-29 have a fit for both sets at every level; no day failed.
 
 ### Measured on the full book
@@ -73,14 +71,13 @@ Mean daily share of the reduced set's quotes within bid/ask. On the same quotes,
 
 Fit time is the solver time of the per-expiry and surface fits; wall time is the batch command's elapsed time for the whole history, including data loading. The full-book fits at 0.1 and 0.25 ran while other jobs shared the machine for long stretches, so their times are on the high side. The reduced set takes minutes for all 21 years against one to thirty hours for the full book.
 
-- **Linear.** The share within bid/ask is the same as with the previous objective (97.74%). The shortfall from 100% is mostly the strikes masked in the per-expiry stage, not the surface fit. The two days under 90% are 2006-01-31 (114 quotes) and 2015-11-27.
-- **0.1.** On the 2,389 days since 2016-02-29 that can be compared with the previous fits, the share within bid/ask rose from 98.30% to 98.55%, and only one day lost more than a point (2020-03-17, 91.8% against 93.4%).
-- **Reweighting at 0.1** ran on five days: 2006-01-31, 2018-02-05, and 12, 13 and 16 March 2020. On the March 2020 days it raised the share within bid/ask by 3.4 to 4.2 points over the previous fits, to 79–88%. At this smoothness the surface cannot follow the steep upside skew of those days; the linear surface fits 99.9% of the same quotes.
-- **0.25.** The surface often cannot follow the near-the-money skew in stressed markets, so the share within bid/ask falls in 2015–2016, 2019–2022 and April 2025. Compared with the previous fits it rose from 94.11% to 94.21% on average, the days under 75% fell from 133 to 84, and no day is below 50% (the previous worst was 37.0%). 22 days, all in 2005–2008 with books of 79 to 309 quotes, are 1 to 2 points lower, which is one to four quotes.
+- **Linear.** The shortfall from 100% is mostly the strikes masked in the per-expiry stage, not the surface fit. The two days under 90% are 2006-01-31 (114 quotes) and 2015-11-27.
+- **Reweighting at 0.1** ran on five days: 2006-01-31, 2018-02-05, and 12, 13 and 16 March 2020. On the March 2020 days the share within bid/ask is 79–88%. At this smoothness the surface cannot follow the steep upside skew of those days; the linear surface fits 99.9% of the same quotes.
+- **0.25.** The surface often cannot follow the near-the-money skew in stressed markets, so the share within bid/ask falls in 2015–2016, 2019–2022 and April 2025. 84 days are under 75%, and none under 50%.
 - **Reweighting at 0.25** ran on 133 days, nearly all in 2019–2022, and raised the share within bid/ask by 3.8 points on average (at most 17.8) over the day's first fit. Most of these days stay below 75%. On them the quotes still outside miss by more: the price of raising the count.
 - **The reduced set is harder at 0.25.** Its quotes are concentrated near the money, where the smooth surface misses the skew, so measured on the reduced set the share within bid/ask (93.94%) is below the full book's, unlike at the other levels.
 - **Reduced set.** Its fits are as good as or better than the full-book fits on its own quotes, at a fraction of the time. At 0.25 its weak days are 2019–2022, as for the full book, and 173 days were reweighted. One day stands out on the excess: 2013-02-01 at linear and 0.1, where a single quote of 333 misses by 38 and 136 half-spreads respectively; the share within bid/ask that day is above 98%.
-- **Fit time** at 0.1 rises with the size of the book: seconds before 2015, 25 to 45 minutes per day in 2024–2025. Most of the refit ran while other jobs shared the machine, so the times are on the high side.
+- **Fit time** at 0.1 rises with the size of the book: seconds before 2015, 25 to 45 minutes per day in 2024–2025.
 
 ### Time series
 
@@ -100,14 +97,11 @@ The detailed figures below have one column per smoothness. Their first two rows 
 
 ## Results for RUT and NDX
 
-> **Status, 7 December 2026.** Final: full book and reduced set at all three smoothness levels.
-
 RUT and NDX books are much smaller than SPX books: the median day has 362 (RUT) and 420 (NDX) quotes in the full book, against 1,473 for SPX. Their fits are correspondingly faster.
 
-**Days.** Of the 5,195 business days, 2009-02-20 is excluded for RUT (no forward for one expiry; see [excluded dates](#excluded-dates)). Days without a fit:
+**Days.** Of the 5,195 business days, 2009-02-20 is excluded for RUT (no forward for one expiry; see [excluded dates](#excluded-dates)).
 
-- **RUT, 102 days (full book) and 123 days (reduced set), all in 2005 and two or three in 2006.** OptionMetrics has about four RUT expiries a day then, each with at most five to eight traded strikes. The [expiry filter](pipeline.md#2-validation-and-enrichment-expiryfilter-and-enrich_day) requires ten strikes with a traded call or put, so every expiry is dropped and the day has no quotes to fit.
-- **NDX, 2 days in 2005,** for the same reason.
+**Days that are not fitted.** The cleaning keeps a share of each day's OptionMetrics options: typically 52% for SPX, 29% for RUT and 27% for NDX (median day). The largest part of the rest (46% for SPX, 59% for RUT, 71% for NDX) is removed by the [expiry filter](pipeline.md#2-validation-and-enrichment-expiryfilter-and-enrich_day), which drops expiries with fewer than ten strikes where a call or put traded, or fewer than four where both traded. Days on which the cleaning keeps less than 3% of the options are not fitted: the pipeline is not designed for books that thin. This applies to 102 RUT days, nearly all in 2005, and 2 NDX days in 2005; on each of them no quote is left. Every other day keeps at least 3.3% of its options and is fitted. On 21 further RUT days the full book (13 to 23 options) is fitted but is too small for the reduced-set selection.
 
 These days are counted in no table below.
 
@@ -162,7 +156,6 @@ The reduced set is selected from the linear full-book fit, so the first reduced-
 - **Linear and 0.1** fit 98.5–99.8% of quotes within bid/ask, close to SPX. The weak days are early: 2005–2006 for both indices, when books are thin.
 - **0.25** misses more in stressed markets, as for SPX: NDX in March 2020 and March 2022, RUT in June 2020. At most two days per index and option set fall under 75%.
 - **The reduced set.** Models fitted to it reach 68–85% of the full book's quotes, more than for SPX (62–68%), and fit their own quotes as well as the full-book models or better. At the median day the reduced set holds 53% of the RUT book and 26% of the NDX book, against 39% for SPX.
-- **NDX 2025-08-18** failed in the first run in every configuration: the per-expiry fit ended 1.3e-6 below one bid with a spread of 1.2e-5 and an internal check raised. With the fix (in the next release) such a quote is masked; the day now fits 93.6% of its quotes at linear.
 
 ### Time series
 
