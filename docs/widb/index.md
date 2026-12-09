@@ -182,7 +182,7 @@ Short maturities end where the quoted strikes end: beyond them the call has no t
 
 | Page | Content |
 |---|---|
-| [Pipeline](pipeline.md) | The daily stages, their settings, the batch command and where results are stored |
+| [Pipeline](pipeline.md) | The daily stages, their settings, the batch command and where results are stored; [version 1.0 and its shortcomings](pipeline.md#version-10-and-its-shortcomings) |
 | [Interpolation quality](fit-quality.md) | Fit results for SPX, RUT and NDX at three smoothness levels, both option sets |
 | [Forwards and data issues](forwards.md) | Implied forwards and discount factors; errors in the WRDS data |
 | [Field reference](fields.md) | Every column of the daily rows, the fit statistics and the saved model |

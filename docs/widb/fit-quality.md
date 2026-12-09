@@ -1,6 +1,6 @@
 # Interpolation quality
 
-The [WIDB benchmark data](pipeline.md) pair cleaned option quotes with an arbitrage-free SANOS interpolation. This page defines how closely that interpolation matches the quotes and reports the results for SPX, the Russell 2000 (RUT) and the Nasdaq-100 (NDX) from 2005-01-03 to 2025-08-29, NYSE early-close days included. All three use the same pipeline and the same [settings per smoothness](pipeline.md#default-settings-per-smoothness).
+The [WIDB benchmark data](pipeline.md) pair cleaned option quotes with an arbitrage-free SANOS interpolation. This page defines how closely that interpolation matches the quotes and reports the results of [version 1.0](pipeline.md#version-10-and-its-shortcomings), the reference method, for SPX, the Russell 2000 (RUT) and the Nasdaq-100 (NDX) from 2005-01-03 to 2025-08-29, NYSE early-close days included. All three use the same pipeline and the same [settings per smoothness](pipeline.md#default-settings-per-smoothness).
 
 ## Two option sets
 

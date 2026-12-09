@@ -296,3 +296,21 @@ series = build_time_series(ticker, DateRange(day, day, exclude_half_days=False),
 - `TimeSeriesDefinition()` uses the benchmark linear fit, `fit_config(0)`, by default.
 
 Source: [timeseries.py](../../src/openqdata/widb/timeseries.py), [field reference](fields.md).
+
+## Version 1.0 and its shortcomings
+
+The method on this page is **version 1.0**. It is the reference: all published results, the [interpolation quality](fit-quality.md) and the `widb.verify` reference counts are produced with it.
+
+**The liquidity rule removes most long-dated expiries.** The [expiry filter](#2-validation-and-enrichment-expiryfilter-and-enrich_day) keeps an expiry only if at least ten of its strikes have a call or put that *traded* on the day, and at least four have both. The implied forward is also estimated from those traded strikes only. Long-dated index options are quoted by market makers every day but rarely trade, so the rule removes them even when their quotes are sound:
+
+| Maturity (2016–2025, one day per month) | up to 1 week | 1 week–1 month | 1–3 months | 3–6 months | 6–12 months | over 1 year |
+|---|---:|---:|---:|---:|---:|---:|
+| Expiries removed, SPX | 0% | 1% | 9% | 35% | 42% | 62% |
+| Expiries removed, RUT | 2% | 18% | 36% | 94% | 99% | 100% |
+| Expiries removed, NDX | 6% | 62% | 69% | 94% | 100% | 100% |
+
+As a result the cleaning keeps a median 52% of OptionMetrics' SPX quotes but only 29% for RUT and 27% for NDX, and RUT and NDX surfaces are fitted to quotes of at most a few months. Days on which almost nothing trades lose every expiry and are [not fitted](fit-quality.md#results-for-rut-and-ndx): 102 RUT days in 2005–2006 and 2 NDX days in 2005. Thinly traded indices such as the Nasdaq-100 micro index (XND) or the Russell 2000 mini index (MRUT) are fitted on very few days.
+
+**Large fits are slow.** A SANOS full-book fit of a 2024–2025 SPX day (about 10,000 quotes) takes 10 to 45 minutes with smoothness 0.1. Most of the time is spent in the linear-programming solver.
+
+**Version 1.1 (in development) addresses the filtering, at a cost in speed.** It counts a strike as live if its options have *open interest* instead of having traded that day, and estimates the forward from the same strikes. Open interest shows that a contract is held, without requiring a trade on the day. On test days this keeps about twice as many RUT and NDX quotes, extends their surfaces from at most 0.6 years to 2.3 to 4.3 years, and fits XND and the Dow Jones index options (DJX) on every day of 2025 and MRUT on all but one; SPX changes little because nearly all its expiries already pass the trade rule. The fits reach the quotes as closely as in version 1.0. The cost is speed: with more and longer expiries, SANOS fits of RUT and NDX take two to four times as long. SPX fits take as long as before, except on days where the added long-dated expiries make the solver's crossover step fail and a slower fallback solver takes over, about four times as long. Version 1.1 will become a release once the solver settings recover that time; until then version 1.0 remains the reference.
