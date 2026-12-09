@@ -310,7 +310,7 @@ class MassiveClient(object):
         return self.has_any_quotes_or_trades(ticker, d)[1]
 
     SCHEMA_TRADES = {
-        "ts_ns": pl.Datetime("ns", TZ_NY),
+        "ts_ns": pl.Datetime("ns", TZ_NY.key),
         "price": pl.Float64,
         "size": pl.Float64,
         "trade_code": pl.UInt32,
@@ -401,7 +401,7 @@ class MassiveClient(object):
         return out
 
     SCHEMA_QUOTES = {
-        "ts_ns": pl.Datetime("ns", TZ_NY),
+        "ts_ns": pl.Datetime("ns", TZ_NY.key),
         "bid_price": pl.Float64,
         "bid_size": pl.Float64,
         "ask_price": pl.Float64,
@@ -474,7 +474,7 @@ class MassiveClient(object):
         return out
 
     SCHEMA_BARS = {
-        "ts_ms": pl.Datetime("ms", TZ_NY),
+        "ts_ms": pl.Datetime("ms", TZ_NY.key),
         "close": pl.Float64,
         "open": pl.Float64,
         "high": pl.Float64,

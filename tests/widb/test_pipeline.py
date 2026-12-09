@@ -987,3 +987,74 @@ def test_bad_days_per_ticker_are_sets() -> None:
     from openqdata.widb.bad import BAD
     # an entry with only commented-out dates must still be a set: callers subtract it from sets of days
     assert all(isinstance(days, set) for days in BAD.DAYS_TICKER.values())
+
+
+def test_migration_order_refreshes_cleaning_full_book_and_selection(tmp_path) -> None:
+    # A cleaning change (here: one expiry declared irregular, as for a market closure) reaches the stored fits only
+    # through the documented order: widb.day --refresh, then the full book, then the reduced set with --refresh-selection.
+    script = dedent(f"""
+        import runpy
+        from types import SimpleNamespace
+        import pytest
+        from click.testing import CliRunner
+
+        checks = runpy.run_path({str(Path(__file__).resolve())!r})
+        from openqdata.widb import arbfree, day, sanos
+        DAY = checks['DAY']
+        with pytest.MonkeyPatch.context() as patch:
+            inputs = checks['provider_inputs'].__wrapped__(patch, SimpleNamespace())
+            args = ['SPX', '--date', str(DAY), '--workers', '1', '--threading', '--smoothness', '0']
+            for population in ['all', 'flt']:
+                assert CliRunner().invoke(arbfree.main, args + ['--population', population]).exit_code == 0
+            expiries = lambda f: int(f['stats']['num_input_expiries'])
+            model_all = lambda: arbfree.arb_free_model_day('SPX', DAY, mk_arb_free=arbfree.fit_config(0), override_cache_mode='cacheonly')
+            model_flt = lambda: sanos.fit_sanos_model_day('SPX', DAY, arbfree.fit_config(0), override_cache_mode='cacheonly')
+            before_all, before_flt = expiries(model_all()), expiries(model_flt())
+            closed = sorted(set(inputs['quotes']['exdate']))[1]
+            patch.setattr(day, 'IRREGULAR_EXPIRES', set(day.IRREGULAR_EXPIRES) | {{__import__('pandas').Timestamp(closed).date()}})
+            # 1. cleaned days
+            assert CliRunner().invoke(day.main, ['SPX', '--period', str(DAY), str(DAY), '--workers', '1', '--threading', '--refresh']).exit_code == 0
+            # a fit-only refresh of the reduced set still selects from the old linear fit
+            assert CliRunner().invoke(arbfree.main, args + ['--population', 'flt', '--refresh']).exit_code == 0
+            assert expiries(model_flt()) == before_flt
+            # 2. full book, 3. reduced set with a new selection
+            assert CliRunner().invoke(arbfree.main, args + ['--population', 'all', '--refresh']).exit_code == 0
+            assert CliRunner().invoke(arbfree.main, args + ['--population', 'flt', '--refresh', '--refresh-selection']).exit_code == 0
+            assert expiries(model_all()) == before_all - 1 and expiries(model_flt()) == before_flt - 1, (before_all, before_flt)
+            assert CliRunner().invoke(arbfree.main, args + ['--population', 'flt', '--refresh-selection']).exit_code != 0   # needs --refresh
+        """)
+    environment = os.environ.copy()
+    config = tmp_path / "config.toml"
+    config.write_text("", encoding="utf-8")
+    environment.update(OQ_DATA_ROOT=str(tmp_path), OQ_DATA_CONFIG=str(config), OQ_DATA_RAW=str(tmp_path / "raw"),
+                       OQ_DATA_PROCESSED=str(tmp_path / "processed"), OQ_DATA_TEST_MODE="0", OQ_DATA_CACHE_MODE="on",
+                       PYTHONDONTWRITEBYTECODE="1", PYTHONPATH=str(Path(__file__).resolve().parents[2] / "src"))
+    result = subprocess.run([sys.executable, "-c", script], cwd=tmp_path, env=environment, text=True, capture_output=True, timeout=600)
+    assert result.returncode == 0, result.stdout[-3000:] + result.stderr[-3000:]
+
+
+def test_widb_page_examples_run_on_a_synthetic_fit(market_day, monkeypatch) -> None:
+    """The Python examples of docs/widb/index.md (reading, plotting the smiles and the surface) on a synthetic day."""
+    import re
+
+    import matplotlib
+    matplotlib.use("Agg")
+    _, enriched = market_day
+    config = arbfree.fit_config(0.1)
+    fitted = arbfree.arb_free_model_day("SPX", DAY, enriched_data=enriched, mk_arb_free=config, override_cache_mode="off", verbose=QUIET)
+    rows = mk_arb_free_day("SPX", DAY, enriched_data=enriched, mk_arb_free=config, override_cache_mode="off", verbose=QUIET)
+    from openqdata.widb import sanos
+    # the examples read cached fits; serve the synthetic ones instead, whatever the arguments
+    monkeypatch.setattr(arbfree, "arb_free_model_day", lambda *a, **k: fitted)
+    monkeypatch.setattr(arbfree, "mk_arb_free_day", lambda *a, **k: rows)
+    monkeypatch.setattr(sanos, "fit_sanos_model_day", lambda *a, **k: fitted)
+    page = (Path(__file__).resolve().parents[2] / "docs" / "widb" / "index.md").read_text(encoding="utf-8")
+    section = page.split("## Using the data", 1)[1].split("\n## ", 1)[0]
+    blocks = re.findall(r"```python\n(.*?)```", section, flags=re.S)
+    assert len(blocks) == 3
+    for i, block in enumerate(blocks):
+        namespace: dict = {}
+        exec(compile(block, f"docs/widb/index.md block {i}", "exec"), namespace)
+        if "fig" in namespace:
+            assert namespace["fig"].axes, f"block {i} drew nothing"
+    assert namespace["vols"].shape == (10, 101) and np.isfinite(namespace["vols"]).any()

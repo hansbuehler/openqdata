@@ -177,7 +177,8 @@ The command fits with cached raw and enriched days, and downloads a day from WRD
 | `--report` | Write the timing table to this file, outside the Git tree: days, failures, wall time and worker time per pass. It is rewritten after every pass. |
 | `--exclude-halfdays` | Leave out NYSE early-close days, which are included by default. |
 | `--newest-first` | Fit the most recent days first. |
-| `--refresh` | Recompute and overwrite existing fits. |
+| `--refresh` | Recompute and overwrite existing fits. Their inputs, the cleaned days and the reduced-set selection's linear fit, are read from the cache: refresh cleaned days first with `python -m openqdata.widb.day ... --refresh`. |
+| `--refresh-selection` | With `--refresh` and `--population flt`: first refit the linear full-book fit the reduced set is selected from, so that the selection is made again. |
 | `--threading` | Use threads instead of worker processes. |
 
 Completed days are read from the cache, so an interrupted run resumes where it stopped. A failed day does not stop the run: every day that still fails at the longest limit is listed at the end, and the command exits with status 1.
@@ -297,6 +298,30 @@ series = build_time_series(ticker, DateRange(day, day, exclude_half_days=False),
 
 Source: [timeseries.py](../../src/openqdata/widb/timeseries.py), [field reference](fields.md).
 
+## Upgrading a copy built before 0.3.4
+
+Release 0.3.4 changed the cleaning without changing a cache version: expiries on the market closures 2018-12-05 and 2025-01-09 are dropped on every day, and 2018-12-04 and 2025-01-08 are no longer excluded. A copy built with an earlier release keeps its old results for the affected days until they are refreshed, and `widb.verify` reports them as different option or expiry counts. Refresh them in this order, since each step reads the previous one from the cache:
+
+```sh
+# 1. cleaned days (recomputed from the cached downloads; the two new days are downloaded)
+python -m openqdata.widb.day SPX --period 2018-10-30 2018-12-04 --refresh
+python -m openqdata.widb.day NDX --period 2018-11-07 2018-12-04 --refresh
+python -m openqdata.widb.day SPX RUT NDX --period 2018-12-04 2018-12-04
+python -m openqdata.widb.day SPX RUT NDX --period 2025-01-08 2025-01-08
+# 2. full-book fits, including the linear fit the reduced set is selected from
+python -m openqdata.widb.arbfree SPX --period 2018-10-30 2018-12-04 --population all --smoothness 0 --smoothness 0.1 --smoothness 0.25 --refresh
+python -m openqdata.widb.arbfree NDX --period 2018-11-07 2018-12-04 --population all --smoothness 0 --smoothness 0.1 --smoothness 0.25 --refresh
+python -m openqdata.widb.arbfree SPX RUT NDX --date 2025-01-08 --population all --smoothness 0 --smoothness 0.1 --smoothness 0.25 --refresh
+# 3. reduced-set fits, with a new selection
+python -m openqdata.widb.arbfree SPX --period 2018-10-30 2018-12-04 --population flt --smoothness 0 --smoothness 0.1 --smoothness 0.25 --refresh --refresh-selection
+python -m openqdata.widb.arbfree NDX --period 2018-11-07 2018-12-04 --population flt --smoothness 0 --smoothness 0.1 --smoothness 0.25 --refresh --refresh-selection
+python -m openqdata.widb.arbfree SPX RUT NDX --date 2025-01-08 --population flt --smoothness 0 --smoothness 0.1 --smoothness 0.25 --refresh --refresh-selection
+# 4. check
+python -m openqdata.widb.verify SPX --period 2018-10-30 2018-12-04 --smoothness 0.1
+```
+
+Add the `--timeout-seconds`, `--workers` and `--threads` options of the [batch command](#batch-command) as for a full build. `--refresh` alone refits only the fits and reads their inputs from the cache; for the reduced set, `--refresh-selection` first refits the linear full-book fit from the cached cleaned day, so that the selection follows it. Days in the periods that had no closure-day expiry are recomputed unchanged.
+
 ## Version 1.0 and its shortcomings
 
 The method on this page is **version 1.0**. It is the reference: all published results, the [interpolation quality](fit-quality.md) and the `widb.verify` reference counts are produced with it.
@@ -313,4 +338,4 @@ As a result the cleaning keeps a median 52% of OptionMetrics' SPX quotes but onl
 
 **Large fits are slow.** A SANOS full-book fit of a 2024–2025 SPX day (about 10,000 quotes) takes 10 to 45 minutes with smoothness 0.1. Most of the time is spent in the linear-programming solver.
 
-**Version 1.1 (in development) addresses the filtering, at a cost in speed.** It counts a strike as live if its options have *open interest* instead of having traded that day, and estimates the forward from the same strikes. Open interest shows that a contract is held, without requiring a trade on the day. On test days this keeps about twice as many RUT and NDX quotes, extends their surfaces from at most 0.6 years to 2.3 to 4.3 years, and fits XND and the Dow Jones index options (DJX) on every day of 2025 and MRUT on all but one; SPX changes little because nearly all its expiries already pass the trade rule. The fits reach the quotes as closely as in version 1.0. The cost is speed: with more and longer expiries, SANOS fits of RUT and NDX take two to four times as long. SPX fits take as long as before, except on days where the added long-dated expiries make the solver's crossover step fail and a slower fallback solver takes over, about four times as long. Version 1.1 will become a release once the solver settings recover that time; until then version 1.0 remains the reference.
+**Version 1.1 (experimental, not released) addresses the filtering, at a cost in speed.** It counts a strike as live if its options have *open interest* instead of having traded that day, and estimates the forward from the same strikes. Open interest shows that a contract is held, without requiring a trade on the day. Measured so far only on ten test days of SPX, RUT and NDX and on seven thinly traded indices in 2025, this keeps about twice as many RUT and NDX quotes, extends their surfaces from at most 0.6 years to 2.3 to 4.3 years, and fits XND and the Dow Jones index options (DJX) on every day of 2025 and MRUT on all but one; SPX changes little because nearly all its expiries already pass the trade rule. The fits reach the quotes as closely as in version 1.0. The cost is speed: with more and longer expiries, SANOS fits of RUT and NDX take two to four times as long. SPX fits take as long as before, except on days where the added long-dated expiries make the solver's crossover step fail and a slower fallback solver takes over, about four times as long. Version 1.1 will become a release once the solver settings recover that time; until then version 1.0 remains the reference.

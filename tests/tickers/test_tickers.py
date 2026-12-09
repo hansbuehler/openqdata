@@ -289,3 +289,22 @@ def test_spot_wmid_ignores_invalid_quotes(monkeypatch) -> None:
     assert tape.filter(~pl.col("is_trade") & (pl.col("u_ts_ns").dt.hour() == 10)).height == 2
     assert tape["spot"].min() >= 100. and tape["spot"].max() <= 101.5
     assert tape.filter(pl.col("is_trade"))["spot"].to_list() == [100.5]
+
+
+def test_spot_wmid_trades_win_collisions_only_with_valid_prices(monkeypatch) -> None:
+    from openqdata.massive import MassiveClient
+    from openqdata.massive.tickers.data import build_unadjusted_spot_wmid
+
+    t1, t2, t3 = _at(10, 0), _at(11, 0), _at(12, 0)
+    quotes = pl.DataFrame(dict(ts_ns=pl.Series([t1, t2, t3], dtype=pl.Int64).cast(pl.Datetime("ns")).dt.replace_time_zone("UTC").dt.convert_time_zone(TZ_NY.key),
+                               bid_price=[100., 100., 100.], bid_size=[10., 10., 10.], ask_price=[101., 101., 101.], ask_size=[10., 10., 10.],
+                               sequence_number=[1, 2, 3]), schema=MassiveClient.SCHEMA_QUOTES)
+    monkeypatch.setattr(MassiveClient, "fetch_quotes", lambda self, ticker, d: quotes)
+    monkeypatch.setattr(MassiveClient, "fetch_day_summary", lambda self, ticker, d, adjusted: dict(open=100., close=101.))
+    # at t1 a valid trade, at t2 a zero-price trade, at t3 a non-finite trade: only the first replaces the quote
+    trades = synthetic["trade_frame"](DAY, [(t1, 100.8, 1., 0, 1), (t2, 0., 1., 0, 2), (t3, float("nan"), 1., 0, 3)])
+    tape = build_unadjusted_spot_wmid("SPY", DAY, trades=trades)
+    at = {ts: (spot, is_trade) for ts, spot, is_trade in tape.select(pl.col("u_ts_ns").dt.hour(), "spot", "is_trade").rows()}
+    assert at[10] == (pytest.approx(100.8), True)
+    assert at[11] == (pytest.approx(100.5), False) and at[12] == (pytest.approx(100.5), False)   # quote mid kept
+    assert tape["spot"].is_finite().all() and (tape["spot"] > 0).all()

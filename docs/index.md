@@ -2,9 +2,9 @@
 
 Data connectors and processing pipelines with simple, versioned caching, for academic research in quantitative finance. openqdata is not a trading system and provides no investment advice.
 
-**Start here:** [getting started](getting-started.md) lists the data providers, installs the package and sets up data locations. Then:
+**Start here:** [getting started](getting-started.md) lists the data providers, installs the package and sets up data locations. Terms such as forward, smoothness or half-spread are explained in the [glossary](widb/glossary.md). Then:
 
-- **SANOS benchmark data for SPX, RUT and NDX options:** [WIDB](widb/index.md) shows how to download and build the data, check your copy and use it.
+- **Benchmark data for SPX, RUT and NDX options,** cleaned quotes with an arbitrage-free interpolation by a linear or a SANOS surface (smooth, arbitrage-free, non-parametric option surface): [WIDB](widb/index.md) shows how to download and build the data, check your copy and use it.
 - **Fitting arbitrage-free surfaces to your own quotes:** [MkArbFree and SANOS](arbfree.md), with a guided walk that runs offline.
 - **A data provider:** [Massive](massive/index.md), [Yahoo Finance](yahoo/index.md), [FRED](fred/index.md), [Cboe VIX](cboe/index.md); [clients](connectors.md) describes what all clients share.
 

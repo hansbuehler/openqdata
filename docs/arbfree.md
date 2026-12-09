@@ -2,7 +2,7 @@
 
 `openqdata.arbfree` fits arbitrage-free option surfaces to bid/ask quotes. It works on its own: it takes plain arrays and needs no data source and no credentials. The [WIDB benchmark data](widb/index.md) use it to interpolate SPX option quotes.
 
-This page explains the method and its settings, walks through a fit with figures, and describes the implementation and its speed. Source: [arbfree.py](../src/openqdata/arbfree/arbfree.py) (`MkArbFree`, `ArbFreePricer`), [sanos_tools.py](../src/openqdata/arbfree/sanos_tools.py) (LP solver), [sanos.py](../src/openqdata/arbfree/sanos.py) (stand-alone SANOS fitter).
+This page explains the method briefly, walks through a fit with figures, and then describes the settings, the implementation and its speed. Source: [arbfree.py](../src/openqdata/arbfree/arbfree.py) (`MkArbFree`, `ArbFreePricer`), [sanos_tools.py](../src/openqdata/arbfree/sanos_tools.py) (LP solver), [sanos.py](../src/openqdata/arbfree/sanos.py) (stand-alone SANOS fitter).
 
 ## Method
 
@@ -18,74 +18,6 @@ All three are linear constraints, so finding a surface inside the bid/ask spread
 - **SANOS surface:** `smoothness > 0`. A smooth, arbitrage-free, non-parametric option surface, following [SANOS](https://arxiv.org/abs/2601.11209). The strike range is extended per remark 2.7 of that paper.
 
 All inputs use forward-normalized, undiscounted coordinates: the strike is `k = K/F` and the call price is `c = C/(DF·F)`. Maturities are year fractions.
-
-## Your own quotes
-
-`MkArbFree(...)(expiries, strikes, bids, asks)` expects:
-
-- `expiries`: maturities in years, positive and strictly increasing;
-- `strikes`, `bids`, `asks`: one array per expiry, of equal length; strikes positive and strictly increasing;
-- all values finite and every ask above its bid. Invalid input raises `ValueError` before any fitting.
-
-Only **calls** are fitted, in normalized coordinates: `k = K/F` and `c = C/(DF·F)`, with `F` the forward and `DF` the discount factor to the expiry. A put quote converts by put-call parity: `c = P/(DF·F) + 1 − k`. If you have calls and puts at the same strikes, parity also gives `F` and `DF`; [forwards and discount factors](widb/forwards.md) shows how the WIDB pipeline does it, including the data problems to expect.
-
-The SANOS kernel scales with each expiry's at-the-money volatility. By default it is estimated from the quotes; pass `vols=` (one value per expiry, or a single float) to set it.
-
-**Settings to start from.** The defaults of `MkArbFree` are generic. The settings used for the SPX benchmark data are a good start for liquid index options: `openqdata.widb.arbfree.fit_config(smoothness)` returns them, and it needs no WRDS access.
-
-| Smoothness | `mid_fit_weight` | Reweighting | Why |
-|---|---:|---|---|
-| linear | 1 | none | The linear surface reaches nearly every arbitrage-free quote anyway; fitting the mids is fastest. |
-| 0.1 | 0.01 | up to 4 fits, until 90% are within | Fits to the bid/ask, the best share within bid/ask. |
-| 0.25 | 1 | up to 4 fits, until 75% are within | Mid fit is faster; reweighting recovers quotes the smoother surface misses. |
-
-Smaller smoothness follows the quotes more closely; larger smoothness gives a smoother density and misses more quotes. 0.06 to 0.25 is the range used in the [SANOS paper](https://arxiv.org/abs/2601.11209).
-
-## Classes
-
-| Object | Role |
-|---|---|
-| `arbfree.MkArbFree` | Frozen configuration and fitter. Calling it with `expiries, strikes, bids, asks` returns an `ArbFreePricer`. |
-| `arbfree.ArbFreePricer` | The fitted surface. `price(t, k, mode=...)` prices with the final surface (`"surface"`, the default when there is one) or with the separate per-expiry fits (`"expiry"`, no calendar condition between them). `compute_market_fit(...)` measures the fit, `interpolate_atm_vols(t)` returns the reference ATM volatilities that scale the kernel (not the fitted ATM volatilities), `to_dict()` / `from_dict()` save and restore. |
-| `sanos.SanosFitter`, `sanos_tools.SanosPricer` | Lower-level SANOS fit of mid prices on a model strike grid you supply, without bid/ask handling, masking or reweighting. Use `MkArbFree` unless you need control of the grid. |
-| `sanos_tools.SanosLPSolver` | LP backend with time limits and density repair. It runs HiGHS (simplex for linear fits, interior point for smooth surfaces) and falls back to Clarabel if HiGHS returns no usable point. An early-stopped iterate is accepted only when it verifiably satisfies every constraint. |
-| `tridiag.solve_sanos_tridiagonal` | Banded solver for SANOS transition operators. |
-
-`MkArbFree` works in two modes:
-
-- **`no_arb_mode="expiry"`** fits each expiry on its own. Strikes that cannot be fitted inside bid/ask are masked; an expiry is dropped if fewer than half of its strikes can be fitted.
-- **`no_arb_mode="surface"`** (the default) then fits a globally arbitrage-free surface.
-
-Before fitting it adds one strike below and one above the quotes, where the call is at intrinsic value, by extending the outermost prices; boundary strikes whose slope does not allow this are trimmed, and the fit fails with an error if none does. Expiries with fewer than `min_strikes_per_expiry` strikes are dropped.
-
-In the surface fit, if the first solver stops early with fewer than 90% of quotes inside bid/ask, `MkArbFree` runs Clarabel as well. It keeps the Clarabel result if that is optimal or has more quotes inside bid/ask, and the first result otherwise.
-
-### Objective
-
-The surface fit minimizes `(1 − w) · Σᵢ eᵢ + w · Σᵢ |fitᵢ − midᵢ| / hᵢ` over all quotes, with `w = mid_fit_weight`. `eᵢ` is the distance of quote `i` outside bid/ask divided by `hᵢ`, the half-spread floored at `min_half_spread`. The first term keeps the fit inside bid/ask; the second pulls it towards the mid.
-
-| Parameter | Default | Meaning |
-|---|---|---|
-| `smoothness` | `None` | SANOS smoothness η: the smoothing kernel has volatility `√η` times the at-the-money volatility. `None` for linear (`0` is converted to `None`); for example `0.1` or `0.25`. |
-| `surface_expiry_linear` | `True` | Keep the per-expiry step linear when fitting a smooth surface. |
-| `mid_fit_weight` | `0.1` | Weight `w` of the objective, which selects the method: 1 fits the mids only, has fewer variables and is the fastest; a small value fits to the bid/ask. |
-| `reweight_max_iter` | `1` | Maximum number of surface fits. Above 1, the fit is repeated with reweighted quotes; see below. |
-| `reweight_min_within` | `0.9` | Reweighting stops once this share of quotes is within bid/ask. |
-| `min_half_spread` | `1e-4` | Spread floor for weighting and error statistics, in normalized units. |
-| `min_dlv`, `max_dlv` | `None` | Optional bounds on discrete local volatility. |
-| `timeout_seconds` | `300` | Solver time limit per fit, in seconds. It is excluded from the cache key. |
-
-`no_arb_mode`, `min_atm_vol`, `min_strikes_per_expiry`, `min_density` and `min_dC_eps` are expert settings described in the class. All fields except `timeout_seconds` are part of the cache key. For the WIDB benchmark data use `openqdata.widb.arbfree.fit_config(smoothness)`, not the defaults of this class; see [default settings per smoothness](widb/pipeline.md#default-settings-per-smoothness).
-
-### Reweighting
-
-A single fit minimizes summed distances, not the number of quotes outside bid/ask. When the surface cannot reach every quote, it spreads the shortfall over many small misses. Reweighting targets the count instead:
-
-1. Fit once with all quotes weighted equally.
-2. Weight each quote by `1 / (excess + 0.1)`, with its excess from the previous fit in half-spreads, and fit again. Quotes that are inside or nearly inside become expensive to miss; quotes far outside become cheap.
-3. Repeat until `reweight_min_within` of the quotes are within bid/ask, a fit gains less than 0.25 points, or `reweight_max_iter` fits are done. The fit with the highest share within bid/ask is kept.
-
-The weights multiply the distance outside bid/ask, or the distance from the mid when `mid_fit_weight` is 1. Reweighting raises the share within bid/ask and worsens the fit of the quotes that stay outside, so the mean excess of those quotes rises. Each further fit costs about as much as the first.
 
 ## Guided walk: fit and visualize
 
@@ -208,6 +140,74 @@ prices, vols = models[0.1].price(t_grid, strikes=k_grid, mode="surface", and_vol
 restored = ArbFreePricer.from_dict(models[0.1].to_dict())
 assert np.allclose(restored.price(t_grid, strikes=k_grid, mode="surface"), prices)
 ```
+
+## Your own quotes
+
+`MkArbFree(...)(expiries, strikes, bids, asks)` expects:
+
+- `expiries`: maturities in years, positive and strictly increasing;
+- `strikes`, `bids`, `asks`: one array per expiry, of equal length; strikes positive and strictly increasing;
+- all values finite and every ask above its bid. Invalid input raises `ValueError` before any fitting.
+
+Only **calls** are fitted, in normalized coordinates: `k = K/F` and `c = C/(DF·F)`, with `F` the forward and `DF` the discount factor to the expiry. A put quote converts by put-call parity: `c = P/(DF·F) + 1 − k`. If you have calls and puts at the same strikes, parity also gives `F` and `DF`; [forwards and discount factors](widb/forwards.md) shows how the WIDB pipeline does it, including the data problems to expect.
+
+The SANOS kernel scales with each expiry's at-the-money volatility. By default it is estimated from the quotes; pass `vols=` (one value per expiry, or a single float) to set it.
+
+**Settings to start from.** The defaults of `MkArbFree` are generic. The settings used for the SPX benchmark data are a good start for liquid index options: `openqdata.widb.arbfree.fit_config(smoothness)` returns them, and it needs no WRDS access.
+
+| Smoothness | `mid_fit_weight` | Reweighting | Why |
+|---|---:|---|---|
+| linear | 1 | none | The linear surface reaches nearly every arbitrage-free quote anyway; fitting the mids is fastest. |
+| 0.1 | 0.01 | up to 4 fits, until 90% are within | Fits to the bid/ask, the best share within bid/ask. |
+| 0.25 | 1 | up to 4 fits, until 75% are within | Mid fit is faster; reweighting recovers quotes the smoother surface misses. |
+
+Smaller smoothness follows the quotes more closely; larger smoothness gives a smoother density and misses more quotes. 0.06 to 0.25 is the range used in the [SANOS paper](https://arxiv.org/abs/2601.11209).
+
+## Classes
+
+| Object | Role |
+|---|---|
+| `arbfree.MkArbFree` | Frozen configuration and fitter. Calling it with `expiries, strikes, bids, asks` returns an `ArbFreePricer`. |
+| `arbfree.ArbFreePricer` | The fitted surface. `price(t, k, mode=...)` prices with the final surface (`"surface"`, the default when there is one) or with the separate per-expiry fits (`"expiry"`, no calendar condition between them). `compute_market_fit(...)` measures the fit, `interpolate_atm_vols(t)` returns the reference ATM volatilities that scale the kernel (not the fitted ATM volatilities), `to_dict()` / `from_dict()` save and restore. |
+| `sanos.SanosFitter`, `sanos_tools.SanosPricer` | Lower-level SANOS fit of mid prices on a model strike grid you supply, without bid/ask handling, masking or reweighting. Use `MkArbFree` unless you need control of the grid. |
+| `sanos_tools.SanosLPSolver` | LP backend with time limits and density repair. It runs HiGHS (simplex for linear fits, interior point for smooth surfaces) and falls back to Clarabel if HiGHS returns no usable point. An early-stopped iterate is accepted only when it verifiably satisfies every constraint. |
+| `tridiag.solve_sanos_tridiagonal` | Banded solver for SANOS transition operators. |
+
+`MkArbFree` works in two modes:
+
+- **`no_arb_mode="expiry"`** fits each expiry on its own. Strikes that cannot be fitted inside bid/ask are masked; an expiry is dropped if fewer than half of its strikes can be fitted.
+- **`no_arb_mode="surface"`** (the default) then fits a globally arbitrage-free surface.
+
+Before fitting it adds one strike below and one above the quotes, where the call is at intrinsic value, by extending the outermost prices; boundary strikes whose slope does not allow this are trimmed, and the fit fails with an error if none does. Expiries with fewer than `min_strikes_per_expiry` strikes are dropped.
+
+In the surface fit, if the first solver stops early with fewer than 90% of quotes inside bid/ask, `MkArbFree` runs Clarabel as well. It keeps the Clarabel result if that is optimal or has more quotes inside bid/ask, and the first result otherwise.
+
+### Objective
+
+The surface fit minimizes `(1 − w) · Σᵢ eᵢ + w · Σᵢ |fitᵢ − midᵢ| / hᵢ` over all quotes, with `w = mid_fit_weight`. `eᵢ` is the distance of quote `i` outside bid/ask divided by `hᵢ`, the half-spread floored at `min_half_spread`. The first term keeps the fit inside bid/ask; the second pulls it towards the mid.
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `smoothness` | `None` | SANOS smoothness η: the smoothing kernel has volatility `√η` times the at-the-money volatility. `None` for linear (`0` is converted to `None`); for example `0.1` or `0.25`. |
+| `surface_expiry_linear` | `True` | Keep the per-expiry step linear when fitting a smooth surface. |
+| `mid_fit_weight` | `0.1` | Weight `w` of the objective, which selects the method: 1 fits the mids only, has fewer variables and is the fastest; a small value fits to the bid/ask. |
+| `reweight_max_iter` | `1` | Maximum number of surface fits. Above 1, the fit is repeated with reweighted quotes; see below. |
+| `reweight_min_within` | `0.9` | Reweighting stops once this share of quotes is within bid/ask. |
+| `min_half_spread` | `1e-4` | Spread floor for weighting and error statistics, in normalized units. |
+| `min_dlv`, `max_dlv` | `None` | Optional bounds on discrete local volatility. |
+| `timeout_seconds` | `300` | Solver time limit per fit, in seconds. It is excluded from the cache key. |
+
+`no_arb_mode`, `min_atm_vol`, `min_strikes_per_expiry`, `min_density` and `min_dC_eps` are expert settings described in the class. All fields except `timeout_seconds` are part of the cache key. For the WIDB benchmark data use `openqdata.widb.arbfree.fit_config(smoothness)`, not the defaults of this class; see [default settings per smoothness](widb/pipeline.md#default-settings-per-smoothness).
+
+### Reweighting
+
+A single fit minimizes summed distances, not the number of quotes outside bid/ask. When the surface cannot reach every quote, it spreads the shortfall over many small misses. Reweighting targets the count instead:
+
+1. Fit once with all quotes weighted equally.
+2. Weight each quote by `1 / (excess + 0.1)`, with its excess from the previous fit in half-spreads, and fit again. Quotes that are inside or nearly inside become expensive to miss; quotes far outside become cheap.
+3. Repeat until `reweight_min_within` of the quotes are within bid/ask, a fit gains less than 0.25 points, or `reweight_max_iter` fits are done. The fit with the highest share within bid/ask is kept.
+
+The weights multiply the distance outside bid/ask, or the distance from the mid when `mid_fit_weight` is 1. Reweighting raises the share within bid/ask and worsens the fit of the quotes that stay outside, so the mean excess of those quotes rises. Each further fit costs about as much as the first.
 
 ## Implementation and speed
 

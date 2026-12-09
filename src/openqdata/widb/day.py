@@ -546,7 +546,7 @@ def collect_raw_day( ticker : str,
                 assert be.weekday() == 5, f"Internal error: expected bad expiry {be} to be a Saturday, found weekday {be.weekday()}. Please contact the authors with an example."
                 assert bam == True, f"Internal error: expected bad expiry {be} to be an AM settlement, found is_am={bam}. Please contact the authors with an example."
 
-        r.bdte = np.clip( r.bdte.astype(np.float32) - np.where(r.is_am, AM_EXIRY_SUBTRACT, 0.0), min=0. ).astype(np.float32)
+        r.bdte = np.maximum( r.bdte.astype(np.float32) - np.where(r.is_am, AM_EXIRY_SUBTRACT, 0.0), 0. ).astype(np.float32)
         r.tte_y = r.bdte / DAYS_PER_YEAR
         return pd.DataFrame(dict(r))
 
@@ -800,8 +800,8 @@ def enrich_day( ticker : str, d : dt.date, raw_data : pd.DataFrame|None = None, 
     arrays.call_bid        = np.zeros_like( arrays.fwd, dtype=np.float32 )
     arrays.ask_vol         = np.zeros_like( arrays.fwd, dtype=np.float32 )
     arrays.bid_vol         = np.zeros_like( arrays.fwd, dtype=np.float32 )
-    arrays.log_volume      = np.log10( np.pow(10.,call_log_vol.astype(np.float64))+np.pow(10.,put_log_vol.astype(np.float64))-1 ).astype(np.float32)
-    arrays.log_open_interest = np.log10( np.pow(10.,call_log_oi.astype(np.float64))+np.pow(10.,put_log_oi.astype(np.float64))-1 ).astype(np.float32)
+    arrays.log_volume      = np.log10( np.power(10.,call_log_vol.astype(np.float64))+np.power(10.,put_log_vol.astype(np.float64))-1 ).astype(np.float32)
+    arrays.log_open_interest = np.log10( np.power(10.,call_log_oi.astype(np.float64))+np.power(10.,put_log_oi.astype(np.float64))-1 ).astype(np.float32)
     arrays.pure_strike     = np.zeros_like( arrays.fwd, dtype=np.float32 )
     arrays.pure_ask_price  = np.zeros_like( arrays.fwd, dtype=np.float32 )
     arrays.pure_bid_price  = np.zeros_like( arrays.fwd, dtype=np.float32 )

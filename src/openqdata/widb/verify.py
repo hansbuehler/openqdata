@@ -151,7 +151,9 @@ def main(ticker: str, population: str, smoothness: float, tolerance: float, work
     local = stored_days(ticker, DateRange(min(reference.index), max(reference.index), exclude_half_days=False),
                         population=population, smoothness=smoothness, workers=workers)
     result = compare(local, reference, tolerance=tolerance)
-    click.echo(f"{ticker} {population} smoothness {0 if smoothness is None else smoothness:g}: {result['found']} of {result['days']} reference days found")
+    fitted = int((reference["num_expiries"] > 0).sum())
+    click.echo(f"{ticker} {population} smoothness {0 if smoothness is None else smoothness:g}: {result['found']} of {result['days']} reference days found "
+               f"({fitted} of them with a fit, {result['days'] - fitted} on which the cleaning leaves no quotes)")
     if result["missing"]:
         click.echo(f"  missing locally: {len(result['missing'])}: {_dates(result['missing'])}")
     if result["count_mismatch"]:

@@ -29,7 +29,7 @@ python -m pip install -e '.[docs]'
 sphinx-build -W --keep-going docs /path/outside/git/docs-html
 ```
 
-CI builds the documentation the same way and fails on any warning. `tests/test_docs_examples.py` runs the offline example of the getting-started page.
+CI builds the documentation the same way and fails on any warning. A second CI job installs every direct dependency at the lowest version `pyproject.toml` allows (`uv pip install --resolution lowest-direct`) and runs the tests. `tests/test_docs_examples.py` runs the [guided walk](arbfree.md#guided-walk-fit-and-visualize) of the arbitrage-free surfaces page and the synthetic notebook `arbfree/notebooks/viz_bs.ipynb`, and checks the WIDB plotting examples on synthetic fits. Examples that download from a provider are not run by the tests.
 
 ### Commit hook
 

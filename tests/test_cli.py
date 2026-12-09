@@ -177,3 +177,17 @@ def test_cli_writes_data_frames_as_json_records(monkeypatch, capsys, tmp_path, k
     assert [str(r["day"])[:10] for r in records] == ["2025-01-02", "2025-01-03"]
     back = pd.read_json(output, orient="records") if kind == "pandas" else pl.read_json(output)
     assert list(back["value"]) == [1.5, 2.5] and len(back) == 2
+
+
+def test_cli_json_keeps_a_meaningful_pandas_index(monkeypatch, capsys, tmp_path):
+    import pandas as pd
+    # like a Yahoo price history: the dates are the index
+    prices = pd.DataFrame({"Close": [1.5, 2.5]}, index=pd.DatetimeIndex(["2025-01-02", "2025-01-03"], name="Date"))
+    def history() -> object:
+        return prices
+    output = tmp_path / "history.json"
+    _run(monkeypatch, history, ["history", "--output", str(output)])
+    records = json.loads(output.read_text())
+    assert [r["Date"][:10] for r in records] == ["2025-01-02", "2025-01-03"] and [r["Close"] for r in records] == [1.5, 2.5]
+    back = pd.read_json(output, orient="records", convert_dates=["Date"]).set_index("Date")
+    pd.testing.assert_frame_equal(back, prices, check_freq=False, check_index_type=False)

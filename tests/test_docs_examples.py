@@ -23,3 +23,16 @@ def test_arbfree_guided_walk_runs(capsys):
     out = capsys.readouterr().out
     assert "linear: 100.0% within bid/ask" in out and "SANOS 0.1: 100.0% within bid/ask" in out
     assert namespace["vols"].shape == (3, 5)
+
+
+def test_synthetic_notebook_runs():
+    """arbfree/notebooks/viz_bs.ipynb needs no data: run its code cells in order."""
+    import json
+    path = DOC.parents[1] / "src" / "openqdata" / "arbfree" / "notebooks" / "viz_bs.ipynb"
+    cells = [c for c in json.loads(path.read_text(encoding="utf-8"))["cells"] if c["cell_type"] == "code"]
+    matplotlib.use("Agg")
+    namespace: dict = {"display": lambda *a, **k: None}
+    for i, cell in enumerate(cells):
+        source = "".join(cell["source"])
+        source = "\n".join(line for line in source.splitlines() if not line.lstrip().startswith(("%", "!")))   # notebook magics
+        exec(compile(source, f"{path.name} cell {i}", "exec"), namespace)

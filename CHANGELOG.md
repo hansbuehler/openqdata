@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Batch command: `--refresh-selection` refits the linear full-book fit before refreshing reduced-set fits, so that the selection is made again; `--refresh` alone keeps reading the selection's input from the cache. Upgrade instructions for copies built before 0.3.4 on the pipeline page.
+- `widb.verify` reports how many reference days have a fit.
+- Fixed: the command line's JSON output dropped a meaningful pandas index, such as the dates of a Yahoo price history.
+- Fixed: `solve_sanos_tridiagonal` truncated the solution to integers for integer inputs; it now computes in floating point.
+- Fixed: the Massive weighted-mid tape let a trade with a non-finite or non-positive price replace the quote at the same timestamp; cache version 0.3.
+- Dependencies: the declared minimums are now ones the tests pass with: NumPy 2.0, SciPy 1.13, pandas 2.2.2, Polars 1.30, PyArrow 16, Matplotlib 3.9, CVXPY 1.9.1 (the first with the solution recovery openqdata uses; it requires NumPy 2), HiGHS 1.11, psycopg2-binary 2.9.9 (first with Python 3.12 wheels), and floors for requests, urllib3 and prettytable. Polars time zones are given by name. A CI job runs the tests with every direct dependency at its minimum.
+- Documentation: SANOS explained where it first appears; glossary linked from the start pages; the arbitrage-free surfaces walk-through before the settings; WIDB coverage limits before the build instructions; package, method and cache versions distinguished; day counts per index; `has_earnings` and FRED caching corrected.
+
 ## 0.3.4
 
 - WIDB: 2018-12-04 and 2025-01-08 are no longer excluded. Expiries on the market closures 2018-12-05 and 2025-01-09 are dropped on every day instead, so the days before the closures are fitted. SPX, RUT and NDX fits, `widb.verify` references and the interpolation-quality page include both days.

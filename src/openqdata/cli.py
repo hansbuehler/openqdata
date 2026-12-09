@@ -26,11 +26,19 @@ def _iso_type(annotation: Any) -> type | None:
     return None
 
 
+def _default_index(index: Any) -> bool:
+    """Whether a pandas index carries no information: an unnamed 0, 1, 2, ... range."""
+    import pandas as pd
+    return isinstance(index, pd.RangeIndex) and index.name is None and index.start == 0 and index.step == 1
+
+
 def _write_json(result: Any, output: Path) -> None:
     """Write data frames as JSON records, anything else through ``json.dumps``."""
     if hasattr(result, "write_json") and hasattr(result, "to_dicts"):                 # polars
         result.write_json(output)
     elif hasattr(result, "to_json") and hasattr(result, "columns"):                   # pandas
+        if not _default_index(result.index):
+            result = result.reset_index()        # keep a meaningful index, such as the dates of a price history
         result.to_json(output, orient="records", date_format="iso", indent=2)
     else:
         output.write_text(json.dumps(result, default=str, indent=2) + "\n")

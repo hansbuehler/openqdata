@@ -448,7 +448,8 @@ def timing_table(passes: list[dict]) -> str:
 @click.option('--workers', default=_cli_defaults.workers, help='Number of workers', type=int)
 @click.option('--threads', default=2, show_default=True, type=int, help="Numerical threads per worker; workers x threads should not exceed the number of cores")
 @click.option('--threading', is_flag=True, help="Use only threading, no multiprocessing")
-@click.option('--refresh', is_flag=True, help="Recompute and overwrite existing fits")
+@click.option('--refresh', is_flag=True, help="Recompute and overwrite existing fits; their inputs (cleaned days, the reduced-set selection) are read from the cache")
+@click.option('--refresh-selection', 'refresh_selection', is_flag=True, help="With --refresh and the reduced set: first refit the linear full-book fit the selection is made from")
 @click.option('--report', type=click.Path(dir_okay=False), default=None, help="Write the timing table of this run to this Markdown file")
 def main(tickers : list[str],
         period : list[dt.datetime],
@@ -465,6 +466,7 @@ def main(tickers : list[str],
         threads : int,
         threading : bool,
         refresh : bool,
+        refresh_selection : bool,
         report : str | None,
         ):
     """
@@ -479,6 +481,7 @@ def main(tickers : list[str],
     verify_inp( period is not None and len(period) == 2, "A start and end date must be specified")
     verify_inp( all( t > 0. for t in timeouts ), lambda: f"Time limits must be positive, found {fmt_list(timeouts)}")
     verify_inp( threads > 0, lambda: f"'threads' must be positive, found {threads}")
+    verify_inp( refresh or not refresh_selection, lambda: "--refresh-selection requires --refresh")
 
     import os
     import sys
@@ -542,6 +545,11 @@ def main(tickers : list[str],
                     mk_arb_free_day( ticker, d, enriched_data=enriched, mk_arb_free=mk_arb_free, override_cache_mode="update",
                                      cache_generate_only=True, **common )
                 else:
+                    if refresh_selection:
+                        # the reduced set is selected from the linear full-book fit: refit it first, from the cached cleaned day
+                        enriched = enrich_day( ticker, d, override_cache_mode="on", **common )
+                        mk_arb_free_day( ticker, d, enriched_data=enriched, mk_arb_free=fit_config(timeout_seconds=mk_arb_free.timeout_seconds),
+                                         override_cache_mode="update", cache_generate_only=True, **common )
                     selected = _selected( ticker, d, mk_arb_free, raw_day_filter, expiry_filter, OptionsFilter(normalize=False),
                                           False, "on", Context.quiet )
                     fit_sanos_day( ticker, d, mk_arb_free, selected=selected, override_cache_mode="update",

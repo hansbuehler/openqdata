@@ -60,3 +60,12 @@ def test_dlv_round_trip_on_non_uniform_grid():
         np.testing.assert_allclose(back, q, rtol=0, atol=1e-10)
         assert back.sum() == pytest.approx(1., abs=1e-12)
         assert x @ back == pytest.approx(1., abs=1e-12)
+
+
+def test_tridiagonal_solver_returns_floats_for_integer_inputs():
+    # unit weights: rows (1, -1, 0), (-1, 3, -1), (0, -1, 1); right-hand side (0, 1, 0) has the solution (1/3, 1/3, 1/3)
+    solution = solve_sanos_tridiagonal(w_minus=np.ones(1), w_plus=np.ones(1), rhs=np.array([0, 1, 0]))
+    np.testing.assert_allclose(solution, [1 / 3, 1 / 3, 1 / 3])
+    assert solution.dtype == np.float64
+    single = solve_sanos_tridiagonal(w_minus=np.ones(1, np.float32), w_plus=np.ones(1, np.float32), rhs=np.array([0., 1., 0.], np.float32))
+    assert single.dtype == np.float32

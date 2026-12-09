@@ -16,7 +16,14 @@ def solve_sanos_tridiagonal(*, w_minus: np.ndarray, w_plus: np.ndarray, rhs: np.
 
     This avoids materializing full tridiagonal bands and is more memory efficient
     for the SANOS parameterization.
+
+    The solution is floating point: the inputs' common floating type (``float32`` stays ``float32``), and
+    ``float64`` for integer inputs.
     """
+    dtype   = np.result_type(np.asarray(w_minus).dtype, np.asarray(w_plus).dtype, np.asarray(rhs).dtype, np.float16)
+    w_minus = np.asarray(w_minus, dtype=dtype if dtype.kind == "f" and dtype.itemsize >= 4 else np.float64)
+    w_plus  = np.asarray(w_plus, dtype=w_minus.dtype)
+    rhs     = np.asarray(rhs, dtype=w_minus.dtype)
     assert w_minus.shape == w_plus.shape, f"w_minus and w_plus must have the same shape, got {w_minus.shape} and {w_plus.shape}"
 
     n_inner = w_minus.shape[-1]

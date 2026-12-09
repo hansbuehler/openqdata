@@ -31,7 +31,7 @@ _data_cache = _locations_tickers
 
 @version("0.1")
 def _second_bin_ix_expr(dt_ns_expr: pl.Expr, open_dt: datetime) -> pl.Expr:
-    base = pl.lit(open_dt).cast(pl.Datetime("ns", TZ_NY))
+    base = pl.lit(open_dt).cast(pl.Datetime("ns", TZ_NY.key))
     return ((dt_ns_expr - base).dt.total_seconds()).cast(pl.Int32).alias("second_bin_ix")
 
 
@@ -127,7 +127,7 @@ def _build_unadjusted_spot_wmid(
     )
 
     schema = {
-        "u_ts_ns": pl.Datetime("ns", TZ_NY),
+        "u_ts_ns": pl.Datetime("ns", TZ_NY.key),
         "spot": pl.Float32,
         "is_trade": pl.Boolean,
     }
@@ -159,7 +159,8 @@ def _build_unadjusted_spot_wmid(
 
     trades = build_unadjusted_trades(underlying, d, client=client) if trades is None else trades
     t = (
-        trades.filter((pl.col("ts_ns") >= pl.lit(open_dt)) & (pl.col("ts_ns") <= pl.lit(close_dt)))
+        trades.filter((pl.col("ts_ns") >= pl.lit(open_dt)) & (pl.col("ts_ns") <= pl.lit(close_dt))
+                      & pl.col("price").is_finite() & (pl.col("price") > 0.))       # an invalid trade must not replace a valid quote
         .select(pl.col("ts_ns").alias("u_ts_ns"), pl.col("price").cast(pl.Float32).alias("spot"))
         .with_columns(pl.lit(True).cast(pl.Boolean).alias("is_trade"))
         .cast(schema)
@@ -168,9 +169,8 @@ def _build_unadjusted_spot_wmid(
 
     out = (
         pl.concat([init, q, t], how="vertical")
-        .sort(["u_ts_ns", "is_trade"], descending=[False, True])
-        .unique(subset=["u_ts_ns"], keep="first")
-        .sort("u_ts_ns")
+        .sort(["u_ts_ns", "is_trade"], descending=[False, True], maintain_order=True)
+        .unique(subset=["u_ts_ns"], keep="first", maintain_order=True)
     )
     verify(out.height >= 1, lambda: f"Spot wmid tape empty for {underlying} on {d}")
     return out
@@ -178,7 +178,7 @@ def _build_unadjusted_spot_wmid(
 
 
 @_data_cache(fmt=SubDir.POLARS_PARQUET).cache(
-    "0.2",
+    "0.3",
     uid=lambda underlying, d: f"spot_wmid/{underlying}/{fmt_date(d)}",
     exclude_args=["client"],
     dependencies=[
@@ -254,11 +254,11 @@ def _build_1s_trade_bars(
         .drop("sec_ns_raw")
         .sort("ts_ns")
         .with_columns(
-            pl.col("ts_ns").cast(pl.Datetime("ns", TZ_NY)),
+            pl.col("ts_ns").cast(pl.Datetime("ns", TZ_NY.key)),
             pl.col("price").cast(pl.Float32),
             pl.col("size").cast(pl.Float32),
             pl.col("cash").cast(pl.Float32),
-            pl.col("sec_ns").cast(pl.Datetime("ns", TZ_NY)),
+            pl.col("sec_ns").cast(pl.Datetime("ns", TZ_NY.key)),
         )
     )
 

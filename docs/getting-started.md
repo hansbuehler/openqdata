@@ -1,6 +1,6 @@
 # Getting started
 
-openqdata gives you code, not data. It downloads market data from providers you have access to, caches it in your own data locations, and processes it. **Installing it includes no market data**, and data from every provider are licensed to you, not to the package.
+openqdata gives you code, not data. It downloads market data from providers you have access to, caches it in your own data locations, and processes it. **Installing it includes no market data**, and data from every provider are licensed to you, not to the package. Terms are explained in the [glossary](widb/glossary.md).
 
 ## Data providers
 

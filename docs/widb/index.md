@@ -1,8 +1,10 @@
 # WIDB: SANOS benchmark data from OptionMetrics
 
-The WIDB benchmark data are daily SPX, RUT and NDX option quotes from [OptionMetrics IvyDB US](https://optionmetrics.com/) through [WRDS](https://wrds-www.wharton.upenn.edu/), cleaned, with an arbitrage-free interpolation of each day: a linear or [SANOS](../arbfree.md) surface that prices any strike and maturity. They cover every business day from 2005-01-03 to 2025-08-29 (5,193 days).
+The WIDB benchmark data are daily SPX, RUT and NDX option quotes from [OptionMetrics IvyDB US](https://optionmetrics.com/) through [WRDS](https://wrds-www.wharton.upenn.edu/), cleaned, with an arbitrage-free interpolation of each day: a linear surface or a [SANOS](../arbfree.md) surface (smooth, arbitrage-free, non-parametric option surface) that prices any strike and maturity. They cover the business days from 2005-01-03 to 2025-08-29: 5,195 dates for SPX, 5,196 for RUT and 5,197 for NDX, of which 5,195, 5,094 and 5,195 have a fit; on the others the cleaning leaves no quotes.
 
 openqdata does not ship the data: OptionMetrics data are licensed through your WRDS account. You build them with two commands, check them against a published reference, and read them from your own data location.
+
+**What the data cover.** The data are produced with method [version 1.0](pipeline.md#version-10-and-its-shortcomings), the reference. Its cleaning keeps an expiry only if enough of its strikes traded that day, so long-dated options, which are quoted but rarely trade, are mostly removed: RUT and NDX surfaces are fitted to quotes of at most a few months, SPX to about one to four years. Read that section before relying on long maturities.
 
 **Resources.** The SANOS 0.1 full-book set takes about 15 GB of disk: 5.4 GB of downloads, 4 GB of cleaned days and 5.4 GB of fits. The fit command below uses 12 workers with 2 threads each, so 24 cores; keep workers × threads within your number of cores.
 
@@ -57,7 +59,7 @@ python -m openqdata.widb.verify SPX --population all --smoothness 0.1
 ```
 
 ```text
-SPX all smoothness 0.1: 5193 of 5193 reference days found
+SPX all smoothness 0.1: 5195 of 5195 reference days found (5195 of them with a fit, 0 on which the cleaning leaves no quotes)
   largest difference of the share within bid/ask: 0.00 points
 OK: matches the reference
 ```

@@ -18,7 +18,7 @@ rates = client.load_rates("2024-01-02", "2024-03-28")                       # ca
 sofr = client.fetch_series("SOFR", date(2024, 1, 2), date(2024, 3, 28))     # one series, uncached
 ```
 
-Both calls download from FRED unless the data are cached.
+`load_rates` is cached: it downloads only what is not stored yet. `fetch_series` is not cached and downloads on every call.
 
 **Units differ between the two calls.** `fetch_series` returns FRED's values unchanged, in percent (`5.31` means 5.31%), as a Polars frame with columns `date` and the series name. `load_rates` returns decimals.
 

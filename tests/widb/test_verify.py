@@ -55,3 +55,21 @@ def test_check_can_be_restricted_to_some_days():
     assert list(restrict(REFERENCE, period=(D1, D2), dates=[D2, D3]).index) == [D2]
     with pytest.raises(ValueError, match="No reference days"):
         restrict(REFERENCE, dates=[dt.date(2024, 1, 1)])
+
+
+def test_verify_command_reports_and_exits(monkeypatch):
+    from click.testing import CliRunner
+
+    from openqdata.widb import verify
+    monkeypatch.setattr(verify, "read_reference", lambda ticker, population, smoothness: REFERENCE)
+    stored = {"local": REFERENCE.copy()}
+    monkeypatch.setattr(verify, "stored_days", lambda *a, **k: stored["local"])
+    run = lambda *args: CliRunner().invoke(verify.main, ["SPX", "--workers", "1", *args])
+    ok = run()
+    assert ok.exit_code == 0 and "3 of 3 reference days found (2 of them with a fit, 1 on which the cleaning leaves no quotes)" in ok.output
+    assert "OK: matches the reference" in ok.output
+    stored["local"] = _frame({D1: (101, 10, 2), D3: (0, 0, 0)})            # D2 missing, D1 with another option count
+    bad = run()
+    assert bad.exit_code == 1 and "missing locally: 1: 2025-01-03" in bad.output and "different option or expiry counts: 1: 2025-01-02" in bad.output
+    only = run("--date", "2025-01-06")                                     # restricted to a day that matches
+    assert only.exit_code == 0 and "1 of 1 reference days found" in only.output

@@ -70,14 +70,14 @@ class YFClient(object):
         "date": pl.Date,
         "is_earnings": pl.Boolean,
     }
-    """ Schema for the :class:`pandas.DataFrame` returned by :func:`has_earnings` """
+    """ Schema of the :class:`polars.DataFrame` returned by :func:`has_earnings` """
 
     @_cache_polars.cache(
         "0.2",
         uid=lambda ticker, start, end : f"has_earnings/{ticker}/{fmt_date(start)}_{fmt_date(end)}",
         exclude_args=['self']) # 'self' is excluded fromm the arguments as it does not affect the output.
     def has_earnings(self, ticker: str, start: date, end: date) -> pl.DataFrame:
-        """Use yfinance to get earnings dates and ex-dividend dates for a ticker."""
+        """Earnings announcement dates of a ticker between ``start`` and ``end`` from yfinance: a Polars frame with ``date`` and ``is_earnings`` (always true)."""
         self.validate_status()
         t = yf.Ticker(ticker)
 
