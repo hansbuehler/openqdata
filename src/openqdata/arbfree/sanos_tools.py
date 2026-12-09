@@ -557,6 +557,11 @@ class SanosLPSolver:
                 "kkt_tolerance": 1e-7,
                 "time_limit": self.timeout_seconds,
             }
+            if self.algorithm == "ipm":
+                # The interior-point solution is used as is. Crossover to a vertex is ill-conditioned on SANOS
+                # surfaces, whose price kernels for neighbouring grid strikes are nearly collinear: it ends
+                # "imprecise", HiGHS then reports an unknown status and the fit falls back to Clarabel.
+                highs_options["run_crossover"] = "off"
             if self.algorithm == "simplex":
                 # Preserve SANOS's established serial dual-simplex default.
                 highs_options["simplex_strategy"] = 1

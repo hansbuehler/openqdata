@@ -433,7 +433,7 @@ class ArbFreePricer(PrettyObject):
                 mdensities_t = self.mdensities[t]
                 assert mstrikes_t.shape == mdensities_t.shape, f"Internal error: 'mstrikes[{t}]' and 'mdensities[{t}]' must have the same shape, but found {mstrikes_t.shape} and {mdensities_t.shape}"
 
-@version("0.58", dependencies=[ArbFreePricer])
+@version("0.59", dependencies=[ArbFreePricer])
 @dataclass(frozen=True)
 class MkArbFree:
     """
@@ -1039,7 +1039,10 @@ class MkArbFree:
                     return bs.price( k=strikes/spots, vol=vol, sqrtT=math.sqrt(expiry), eps=self._eps_price )*spots
 
                 CX           = call( spots=xstrikes_t[None,:], strikes=strikes_t[:,None] )
-                fit_mid      = CX[mask_t,:] @ q_t    # market strikes
+                # Model prices at the market strikes, formed once: every bid, ask and mid constraint below refers to
+                # them, and repeating the dense kernel in each of those rows multiplies the size of the LP.
+                fit_mid      = cp.Variable(len(bid_t))
+                constraints += [ fit_mid == CX[mask_t,:] @ q_t ]
                 half_spread  = (ask_t - bid_t)/2.
                 mid_t        = (bid_t + ask_t)/2.
                 whalf_spread = np.maximum( half_spread, self.min_half_spread ) / average_hspread
@@ -1054,7 +1057,7 @@ class MkArbFree:
                 guess_fit    = CX[mask_t,:] @ xguess_t if not xguess_t is None else None
                 if eff_mid_fit_weight < 1.:
                     e_init = np.clip( np.maximum( guess_fit - ask_t, bid_t - guess_fit ) / whalf_spread, 0., None) if guess_fit is not None else None
-                    e_box  = cp.Variable(len(bid_t), bounds=[0.,1E6])#nonneg=True)
+                    e_box  = cp.Variable(len(bid_t), nonneg=True)
                     assert e_init is None or e_box.shape == e_init.shape, f"Internal error: shape of e_box {e_box.shape} must be the same as shape of e_init {e_init.shape}."
                     variables += [ (e_box, None) ]
 
@@ -1070,7 +1073,7 @@ class MkArbFree:
                 if eff_mid_fit_weight > 0.:
                     # one variable per quote: the distance from the mid in weighted half spreads
                     z_init = np.abs( guess_fit - mid_t ) / whalf_spread if guess_fit is not None else None
-                    z_mid  = cp.Variable(len(bid_t), bounds=[0.,1E6])
+                    z_mid  = cp.Variable(len(bid_t), nonneg=True)
                     assert z_init is None or z_mid.shape == z_init.shape, f"Internal error: shape of z_mid {z_mid.shape} must be the same as shape of z_init {z_init.shape}."
                     variables += [ (z_mid, None) ]
 
