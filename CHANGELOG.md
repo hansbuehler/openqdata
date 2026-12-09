@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.5
 
 - Batch command: `--refresh-selection` refits the linear full-book fit before refreshing reduced-set fits, so that the selection is made again; `--refresh` alone keeps reading the selection's input from the cache. Upgrade instructions for copies built before 0.3.4 on the pipeline page.
 - `widb.verify` reports how many reference days have a fit.
