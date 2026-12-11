@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "openqdata"
-version = "0.3.5"
+version = "0.3.6"
 license = "PolyForm-Noncommercial-1.0.0"
 license-files = ["LICENSE", "NOTICE"]
 authors = [{name = "Hans Buehler"}]

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.6
+
+- Fixed: `MassiveClient.get_splits` stored `split_from` and `split_to` as integers, which truncated ratios that are not whole numbers (1 to 1.05 for a stock dividend became 1 to 1). They are now floats; cache version 0.2, so stored splits are fetched again. Ticker calendars use only the split dates and are unaffected.
+
 ## 0.3.5
 
 - Batch command: `--refresh-selection` refits the linear full-book fit before refreshing reduced-set fits, so that the selection is made again; `--refresh` alone keeps reading the selection's input from the cache. Upgrade instructions for copies built before 0.3.4 on the pipeline page.
