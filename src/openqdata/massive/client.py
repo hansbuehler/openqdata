@@ -1039,13 +1039,13 @@ class MassiveClient(object):
         "execution_date": pl.Date,
         "historical_adjustment_factor": pl.Float64,
         "id": pl.String,
-        "split_from": pl.Int32,
-        "split_to": pl.Int32,
+        "split_from": pl.Float64,
+        "split_to": pl.Float64,
     }
     """ Schema of the :class:`polars.DataFrame` returned by :meth:`get_splits`. """
 
     @_cache(fmt=SubDir.POLARS_PARQUET).cache(
-        "0.1",
+        "0.2",
         uid=lambda ticker, start, end: f"splits/{ticker}/{fmt_date(start)}_{fmt_date(end)}",
         exclude_args=["self"],
     )  # 'self' is excluded fromm the arguments as it does not affect the output.
@@ -1071,8 +1071,8 @@ class MassiveClient(object):
                 'execution_date': pl.String,
                 'historical_adjustment_factor': pl.Float64,
                 'id': pl.String,
-                'split_from': pl.Int32,
-                'split_to': pl.Int32,
+                'split_from': pl.Float64,   # ratios need not be whole numbers, e.g. 1 to 1.05 for a stock dividend
+                'split_to': pl.Float64,
                 'ticker': pl.String,
             },
             sort_by="execution_date",

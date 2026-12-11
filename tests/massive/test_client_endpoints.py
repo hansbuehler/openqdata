@@ -182,3 +182,9 @@ def test_invalid_bar_requests_fail_before_transport(client, monkeypatch):
         client.fetch_bars("KWR", date(2024, 1, 2), date(2024, 1, 2), adjusted=False, timespan="invalid")
     with pytest.raises(ValueError, match="start date"):
         client.fetch_bars("KWR", date(2024, 1, 3), date(2024, 1, 2), adjusted=False, timespan="day")
+
+
+def test_split_ratios_keep_fractions(client):
+    # Massive reports stock dividends and odd splits with ratios that are not whole numbers
+    splits = client.get_splits('XYZ', date(2021, 5, 1), date(2021, 5, 5))
+    assert splits.select('split_from', 'split_to').rows() == [(1., 1.05)]

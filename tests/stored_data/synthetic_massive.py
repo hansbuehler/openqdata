@@ -86,6 +86,9 @@ def request(url: str, params: dict | None = None) -> dict:
     if path == '/stocks/v1/dividends':
         return {'results': [dict(ticker='SPY', ex_dividend_date='2023-12-15', cash_amount=1.,
                                  split_adjusted_cash_amount=1., historical_adjustment_factor=1.)]}
+    if path == '/stocks/v1/splits' and params.get('ticker') == 'XYZ':
+        return {'results': [dict(ticker='XYZ', execution_date='2021-05-03', split_from=1., split_to=1.05,
+                                 historical_adjustment_factor=1/1.05)]}
     if path == '/stocks/v1/splits':
         return {'results': [dict(ticker='AAPL', execution_date='2020-08-31', split_from=1., split_to=4.,
                                  historical_adjustment_factor=.25)]}
