@@ -450,6 +450,10 @@ def timing_table(passes: list[dict]) -> str:
 @click.option('--threading', is_flag=True, help="Use only threading, no multiprocessing")
 @click.option('--refresh', is_flag=True, help="Recompute and overwrite existing fits; their inputs (cleaned days, the reduced-set selection) are read from the cache")
 @click.option('--refresh-selection', 'refresh_selection', is_flag=True, help="With --refresh and the reduced set: first refit the linear full-book fit the selection is made from")
+@click.option('--liquidity', type=click.Choice(["traded", "open_interest", "quotes"]), default="traded", show_default=True,
+              help="Expiry filter: what makes a strike count as live (version 1.1 option)")
+@click.option('--forward-weighting', 'forward_weighting', type=click.Choice(["spread", "kernel"]), default="spread", show_default=True,
+              help="Expiry filter: weights of the implied forward (version 1.1 option)")
 @click.option('--report', type=click.Path(dir_okay=False), default=None, help="Write the timing table of this run to this Markdown file")
 def main(tickers : list[str],
         period : list[dt.datetime],
@@ -467,6 +471,8 @@ def main(tickers : list[str],
         threading : bool,
         refresh : bool,
         refresh_selection : bool,
+        liquidity : str,
+        forward_weighting : str,
         report : str | None,
         ):
     """
@@ -505,7 +511,7 @@ def main(tickers : list[str],
     date_range         = DateRange(start=to_date(start), end=to_date(end), exclude_half_days=exclude_halfdays)
     pool_config        = PoolConfig(num_workers=workers, threading=threading)
     raw_day_filter     = RawDayFilter()
-    expiry_filter      = ExpiryFilter()
+    expiry_filter      = ExpiryFilter(liquidity=liquidity, forward_weighting=forward_weighting)
     if only_dates:
         start, end     = min(only_dates), max(only_dates)
         date_range     = DateRange(start=to_date(start), end=to_date(end), exclude_half_days=False)
