@@ -34,7 +34,7 @@ A cached function identifies its inputs by scope and configuration, not by the c
 Three different version numbers appear in openqdata:
 
 - **Package version**, for example 0.3.4: the release on PyPI (`openqdata.__version__`). It changes with every release, of code or documentation.
-- **Method version**, for example 1.0: the version of the WIDB benchmark data's method, the cleaning rules and fit settings that define the published data set. Version 1.0 is the [reference](widb/pipeline.md#version-10-and-its-shortcomings); version 1.1 is experimental and not released.
+- **Method version**, for example 1.0: the version of the WIDB benchmark data's method, the cleaning rules and fit settings that define the published data set. Releases before 0.4.0 produce version 1.0, which cleans the full book by traded strikes; see [version 1.0 and its shortcomings](widb/pipeline.md#version-10-and-its-shortcomings).
 - **Cache version**: the `@version` of each cached function or configuration, as described above. It decides whether a stored result is still valid. A change of a cache version makes the next read recompute the affected results; a package release need not change any cache version.
 
 ## Test mode

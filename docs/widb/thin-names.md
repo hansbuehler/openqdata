@@ -1,6 +1,6 @@
 # Fitting thin names
 
-> **Version 1.1, work in progress** (branch `v1_1`). Results for 2 January to 29 August 2025.
+Results for 2 January to 29 August 2025.
 
 The benchmark data cover SPX, RUT and NDX. This page tests the pipeline on thinly traded index options. OptionMetrics IvyDB US covers US-listed options only; the indices below have European-exercise options listed in the US (OptionMetrics marks all their contracts as European-exercise):
 
@@ -16,7 +16,7 @@ The benchmark data cover SPX, RUT and NDX. This page tests the pipeline on thinl
 
 ## Cleaning by trades or by open interest
 
-The [expiry filter](pipeline.md#2-validation-and-enrichment-expiryfilter-and-enrich_day) keeps an expiry only if at least ten of its strikes have a call or put that is *live*, and at least four have both. Version 1 counts a contract as live if it **traded** that day. Version 1.1 offers `ExpiryFilter(liquidity="open_interest")`: a contract is live if it has **open interest**; and `liquidity="quotes"`: every strike whose call and put are both quoted counts. The same strikes then also carry the weights of the implied forward, here with the kernel weighting around the money (`forward_weighting="kernel"`). An expiry whose forward cannot be computed is dropped, and so is an expiry for which no strike at intrinsic value can be placed below or above its quotes.
+The [expiry filter](pipeline.md#2-validation-and-enrichment-expiryfilter-and-enrich_day) keeps an expiry only if at least ten of its strikes have a call or put that is *live*, and at least four have both. With `ExpiryFilter(liquidity="traded")`, the setting of releases before 0.4.0 and of the reduced set, a contract is live if it **traded** that day. With the default `liquidity="open_interest"` it is live if it has **open interest**; with `liquidity="quotes"` every strike whose call and put are both quoted counts. The same strikes then also carry the weights of the implied forward, here with the kernel weighting around the money (`forward_weighting="kernel"`). An expiry whose forward cannot be computed is dropped, and so is an expiry for which no strike at intrinsic value can be placed below or above its quotes.
 
 ## Results
 
@@ -57,4 +57,4 @@ With `liquidity="quotes"` every paired strike counts; neither trades nor open in
 
 ## Reproducing
 
-[`experiments/v1_1/thin_names.py`](../../experiments/v1_1/thin_names.py) produces the daily statistics (`thin_names.py quotes` for the quotes-only fits); the WIDB days are downloaded and cleaned first with `python -m openqdata.widb.day MXEA MXEF XEO DJX MRUT XND XSP --period 2025-01-02 2025-08-29 --workers 4`. Fits are not stored.
+[`experiments/thin_names.py`](../../experiments/thin_names.py) produces the daily statistics (`thin_names.py quotes` for the quotes-only fits); the WIDB days are downloaded and cleaned first with `python -m openqdata.widb.day MXEA MXEF XEO DJX MRUT XND XSP --period 2025-01-02 2025-08-29 --workers 4`. Fits are not stored.

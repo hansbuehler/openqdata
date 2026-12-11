@@ -188,6 +188,6 @@ Short maturities end where the quoted strikes end: beyond them the call has no t
 | [Interpolation quality](fit-quality.md) | Fit results for SPX, RUT and NDX at three smoothness levels, both option sets |
 | [Forwards and data issues](forwards.md) | Implied forwards and discount factors; errors in the WRDS data |
 | [Field reference](fields.md) | Every column of the daily rows, the fit statistics and the saved model |
-| [Fitting thin names](thin-names.md) | Version 1.1 (work in progress): thin European-exercise index options, cleaning by open interest |
+| [Fitting thin names](thin-names.md) | Thin European-exercise index options, cleaned by open interest |
 | [Glossary](glossary.md) | Terms used on these pages |
 | [WRDS client](client.md) | Access setup and the raw OptionMetrics client |

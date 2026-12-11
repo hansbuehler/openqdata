@@ -608,8 +608,8 @@ class ExpiryFilter:
     """ How to filter expiries to be able to compute implied forwards """
     num_min_either_traded : int = 10       # Drop expiries with less than this number of either calls or puts traded for a given strike.
     num_min_both_traded   : int = 4        # Drop expiries with less than this number of both calls and puts traded for a given strike.q
-    liquidity             : str = "open_interest" # What makes a strike count for the two thresholds and the forward weights: "open_interest" (version 1.1), "traded" (volume; version 1.0), or "quotes" (every paired strike: both sides quoted).
-    forward_weighting     : str = "kernel" # Forward weights: "kernel" (inverse spread times a Gaussian kernel in NMS5 around a first forward; version 1.1) or "spread" (inverse parity spread; version 1.0).
+    liquidity             : str = "open_interest" # What makes a strike count for the two thresholds and the forward weights: "open_interest" (default since 0.4.0), "traded" (volume; earlier releases and the reduced set), or "quotes" (every paired strike: both sides quoted).
+    forward_weighting     : str = "kernel" # Forward weights: "kernel" (inverse spread times a Gaussian kernel in NMS5 around a first forward; default since 0.4.0) or "spread" (inverse parity spread; earlier releases and the reduced set).
     min_pure_spread       : float = 1E-6
     min_implied_vol       : float = 0.01
     max_implied_vol       : float = 5.0

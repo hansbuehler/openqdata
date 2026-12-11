@@ -679,7 +679,7 @@ class MkArbFree:
                                                                          message_context = local_message)
             except BoundaryStrikeError as error:
                 # e.g. an expiry quoted only deep in the money, at intrinsic value: drop it, like an expiry with too few strikes
-                verbose.write(lambda : f"\r{error} Skipping expiry.")
+                verbose.write(lambda error=error: f"\r{error} Skipping expiry.")
                 continue
             assert not xstrikes_t is None, "Internal error: xstrikes_t is None."
             if not notice is None:

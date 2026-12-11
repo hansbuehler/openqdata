@@ -352,7 +352,7 @@ def test_expiry_filter_removal_preserves_existing_cache_ids() -> None:
     for name, value in dict(num_min_either_traded=11, num_min_both_traded=5,
                             min_pure_spread=2e-6, min_implied_vol=.02, max_implied_vol=4.).items():
         assert day._uid("SPX", DAY, raw, replace(config, **{name: value})) != expected
-    # version 1.1, the default, is stored separately
+    # the open-interest default is stored separately
     assert day._uid("SPX", DAY, raw, ExpiryFilter()) != expected
 
 
