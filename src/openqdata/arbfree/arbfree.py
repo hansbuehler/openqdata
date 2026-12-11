@@ -433,7 +433,7 @@ class ArbFreePricer(PrettyObject):
                 mdensities_t = self.mdensities[t]
                 assert mstrikes_t.shape == mdensities_t.shape, f"Internal error: 'mstrikes[{t}]' and 'mdensities[{t}]' must have the same shape, but found {mstrikes_t.shape} and {mdensities_t.shape}"
 
-@version("0.59", dependencies=[ArbFreePricer])
+@version("0.58", dependencies=[ArbFreePricer])
 @dataclass(frozen=True)
 class MkArbFree:
     """

@@ -634,6 +634,10 @@ class ExpiryFilter:
         fields = {k: v for k, v in vars(self).items() if not (k in defaults and v == defaults[k])}
         return type(self).__qualname__, fields | {"normalize": False}
 
+#: Cleaning of the reduced set (at most 1,000 options): the setting of the SANOS paper, arXiv:2601.11209. Expiries
+#: need traded strikes and the implied forward weights strikes by their parity spread, as in version 1.0.
+REDUCED_SET_FILTER = ExpiryFilter(liquidity="traded", forward_weighting="spread")
+
 #: Expiries at least this many business days out may have their discount factor implied from put-call parity.
 IMPLIED_DISCOUNT_MIN_BDTE = 126.
 

@@ -30,7 +30,12 @@ from openqdata.arbfree.arbfree import ArbFreePricer, MkArbFree
 from openqdata.biz_calendar import DateRange
 from openqdata.widb.arbfree import _market_groups, arb_free_model_day, fit_config
 from openqdata.widb.bad import BAD
-from openqdata.widb.day import ExpiryFilter, RawDayFilter, enrich_day
+from openqdata.widb.day import (
+    REDUCED_SET_FILTER,
+    ExpiryFilter,
+    RawDayFilter,
+    enrich_day,
+)
 from openqdata.widb.options_filter import OptionsFilter, filter_options_day
 from openqdata.widb.sanos import fit_sanos_model_day
 
@@ -54,7 +59,7 @@ def fit_statistics_day(ticker: str, d: dt.date, *,
                        population: str = "all",
                        mk_arb_free: MkArbFree = fit_config(),
                        raw_day_filter: RawDayFilter = RawDayFilter(),
-                       expiry_filter: ExpiryFilter = ExpiryFilter(),
+                       expiry_filter: ExpiryFilter | None = None,
                        options_filter: OptionsFilter = OptionsFilter(normalize=False)) -> dict:
     """
     Fit statistics of the cached model of one day; see :func:`fit_statistics` for the fields.
@@ -62,12 +67,15 @@ def fit_statistics_day(ticker: str, d: dt.date, *,
     Raises :class:`cdxcore.subdir.CacheMustExistError` if the fit is not cached. If the quotes of one option set are
     not cached, the model is not evaluated on that set and its ``within_*_percent`` is NaN. The reduced set in
     particular is selected from the linear full-book fit ``fit_config(0)``, which a smooth-only build may not have.
+    Without ``expiry_filter``, each set is read with its own cleaning: ``ExpiryFilter()`` for the full book and
+    :data:`REDUCED_SET_FILTER` for the reduced set.
     """
-    kwargs = dict(raw_day_filter=raw_day_filter, expiry_filter=expiry_filter, override_cache_mode="cacheonly")
+    filters = dict(all=ExpiryFilter(), flt=REDUCED_SET_FILTER) if expiry_filter is None else dict(all=expiry_filter, flt=expiry_filter)
+    kw = lambda name: dict(raw_day_filter=raw_day_filter, expiry_filter=filters[name], override_cache_mode="cacheonly")
     if population == "all":
-        fitted = arb_free_model_day(ticker, d, mk_arb_free=mk_arb_free, **kwargs)
+        fitted = arb_free_model_day(ticker, d, mk_arb_free=mk_arb_free, **kw("all"))
     else:
-        fitted = fit_sanos_model_day(ticker, d, mk_arb_free, options_filter=options_filter, **kwargs)
+        fitted = fit_sanos_model_day(ticker, d, mk_arb_free, options_filter=options_filter, **kw("flt"))
     stats, empty = fitted["stats"], bool(fitted["empty"])
     within = dict(all=np.nan, flt=np.nan)
     if not empty:
@@ -75,8 +83,8 @@ def fit_statistics_day(ticker: str, d: dt.date, *,
         def quotes(name):
             try:
                 if name == "all":
-                    return enrich_day(ticker, d, **kwargs)
-                return filter_options_day(ticker, d, mk_arb_free=fit_config(), options_filter=options_filter, verbose=Context.quiet, **kwargs)
+                    return enrich_day(ticker, d, **kw("all"))
+                return filter_options_day(ticker, d, mk_arb_free=fit_config(), options_filter=options_filter, verbose=Context.quiet, **kw("flt"))
             except CacheMustExistError:
                 return None         # the quotes of this set are not cached: no evaluation on it
         within = {name: _within_percent(model, ticker, d, quotes(name)) for name in within}
@@ -99,7 +107,7 @@ def fit_statistics(ticker: str, date_range: DateRange, *,
                    population: str = "all",
                    mk_arb_free: MkArbFree = fit_config(),
                    raw_day_filter: RawDayFilter = RawDayFilter(),
-                   expiry_filter: ExpiryFilter = ExpiryFilter(),
+                   expiry_filter: ExpiryFilter | None = None,
                    options_filter: OptionsFilter = OptionsFilter(normalize=False),
                    skip_missing: bool = False,
                    workers: int = 1) -> pd.DataFrame:

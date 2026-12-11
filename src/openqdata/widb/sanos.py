@@ -18,7 +18,12 @@ from openqdata.widb.arbfree import (
     fitted_rows,
     mk_arb_free_day,
 )
-from openqdata.widb.day import SCHEMA_ENRICHED_DAY, ExpiryFilter, RawDayFilter
+from openqdata.widb.day import (
+    REDUCED_SET_FILTER,
+    SCHEMA_ENRICHED_DAY,
+    ExpiryFilter,
+    RawDayFilter,
+)
 from openqdata.widb.options_filter import OptionsFilter, filter_options_day
 
 _processing = env.locations("arbfree").processed
@@ -46,7 +51,7 @@ def _selected(ticker, d, sanos, raw_day_filter, expiry_filter, options_filter, r
 def fit_sanos_model_day(ticker: str, d: dt.date, sanos: MkArbFree, *,
                         selected: pd.DataFrame | None = None,
                         raw_day_filter: RawDayFilter = RawDayFilter(),
-                        expiry_filter: ExpiryFilter = ExpiryFilter(),
+                        expiry_filter: ExpiryFilter = REDUCED_SET_FILTER,
                         options_filter: OptionsFilter = OptionsFilter(normalize=False),
                         raise_if_bad_day: bool = True,
                         override_cache_mode: CacheMode | None = None,
@@ -70,7 +75,7 @@ def fit_sanos_model_day(ticker: str, d: dt.date, sanos: MkArbFree, *,
 def fit_sanos_day(ticker: str, d: dt.date, sanos: MkArbFree, *,
                   selected: pd.DataFrame | None = None,
                   raw_day_filter: RawDayFilter = RawDayFilter(),
-                  expiry_filter: ExpiryFilter = ExpiryFilter(),
+                  expiry_filter: ExpiryFilter = REDUCED_SET_FILTER,
                   options_filter: OptionsFilter = OptionsFilter(normalize=False),
                   raise_if_bad_day: bool = True,
                   override_cache_mode: CacheMode | None = None,

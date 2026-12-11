@@ -29,6 +29,7 @@ from openqdata.widb.arbfree import (
     mk_arb_free_day,
 )
 from openqdata.widb.day import (
+    REDUCED_SET_FILTER,
     SCHEMA_ENRICHED_DAY,
     ExpiryFilter,
     RawDayFilter,
@@ -245,7 +246,7 @@ def filter_options_day(
     source_data : pd.DataFrame | None = None,
     *,
     raw_day_filter: RawDayFilter = RawDayFilter(),
-    expiry_filter: ExpiryFilter = ExpiryFilter(),
+    expiry_filter: ExpiryFilter = REDUCED_SET_FILTER,
     mk_arb_free: MkArbFree = fit_config(),
     options_filter : OptionsFilter = OptionsFilter(),
     # operational
@@ -308,7 +309,7 @@ def _filter_options_day_num_options( *,
     ticker: str,
     d: dt.date,
     raw_day_filter: RawDayFilter = RawDayFilter(),
-    expiry_filter: ExpiryFilter = ExpiryFilter(),
+    expiry_filter: ExpiryFilter = REDUCED_SET_FILTER,
     mk_arb_free: MkArbFree = fit_config(),
     options_filter : OptionsFilter = OptionsFilter(),
     # operational

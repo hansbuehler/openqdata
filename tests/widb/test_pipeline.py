@@ -25,7 +25,13 @@ from openqdata.biz_calendar import DAYS_PER_YEAR, DateRange, count_business_days
 from openqdata.pool import PoolConfig
 from openqdata.widb import WIDBClient, arbfree, day, interpolate_zero_curve, timeseries
 from openqdata.widb.arbfree import mk_arb_free_day
-from openqdata.widb.day import ExpiryFilter, RawDayFilter, collect_raw_day, enrich_day
+from openqdata.widb.day import (
+    REDUCED_SET_FILTER,
+    ExpiryFilter,
+    RawDayFilter,
+    collect_raw_day,
+    enrich_day,
+)
 from openqdata.widb.options_filter import OptionsFilter, filter_options_day
 from openqdata.widb.timeseries import TimeSeriesDefinition, build_time_series
 
@@ -545,7 +551,9 @@ def test_spot_normalization_divides_cash_fields_by_current_spot(provider_inputs,
 def linear_day(market_day) -> tuple[pd.DataFrame, pd.DataFrame]:
     if "linear" in _computed:
         return _copies(_computed["linear"])
-    _, enriched = market_day
+    # the linear full-book fit the reduced set is selected from, with the reduced set's cleaning
+    raw, _ = market_day
+    enriched = enrich_day("SPX", DAY, raw_data=raw, expiry_filter=REDUCED_SET_FILTER, override_cache_mode="off", verbose=Context.quiet)
     config = MkArbFree(smoothness=None)
     linear = mk_arb_free_day("SPX", DAY, enriched_data=enriched, mk_arb_free=config,
                              override_cache_mode="off", verbose=Context.quiet)
@@ -599,7 +607,7 @@ def test_time_series_packs_selected_rows_and_padding(linear_day, monkeypatch, ca
     definition = TimeSeriesDefinition(mk_arb_free=MkArbFree(smoothness=None), options_filter=OptionsFilter(normalize=False))
     selected = filter_options_day("SPX", DAY, source_data=linear, options_filter=definition.options_filter, verbose=Context.quiet)
     other_day = date(2010, 7, 7)
-    other_linear = mk_arb_free_day("SPX", other_day, mk_arb_free=definition.mk_arb_free, override_cache_mode="off", verbose=Context.quiet)
+    other_linear = mk_arb_free_day("SPX", other_day, mk_arb_free=definition.mk_arb_free, expiry_filter=definition.expiry_filter, override_cache_mode="off", verbose=Context.quiet)
     other_selected = filter_options_day("SPX", other_day, source_data=other_linear, options_filter=definition.options_filter, verbose=Context.quiet)
     dates = DateRange(DAY, other_day, exclude_half_days=False)
     # Restrict the calendar to two synthetic observations; all market
@@ -676,19 +684,19 @@ def test_time_series_default_writes_and_reuses_daily_cache_without_provider(tmp_
                 patch.setattr(client, name, blocked)
             from cdxcore.subdir import CacheMustExistError
             enrich = checks['enrich_day']
-            original = enrich('SPX', checks['DAY'], override_cache_mode='cacheonly', verbose=checks['Context'].quiet)
+            original = enrich('SPX', checks['DAY'], expiry_filter=definition.expiry_filter, override_cache_mode='cacheonly', verbose=checks['Context'].quiet)
             info = enrich.cache_info
             directory, filename, path = info.sub_dir, info.filename, info.full_file_name
             directory.write(filename, original, version='pre-normalize-removal')
             with pytest.raises(CacheMustExistError):
-                enrich('SPX', checks['DAY'], override_cache_mode='cacheonly', verbose=checks['Context'].quiet)
+                enrich('SPX', checks['DAY'], expiry_filter=definition.expiry_filter, override_cache_mode='cacheonly', verbose=checks['Context'].quiet)
             assert directory.get_version(filename) == 'pre-normalize-removal'
-            fresh = enrich('SPX', checks['DAY'], override_cache_mode='on', verbose=checks['Context'].quiet)
+            fresh = enrich('SPX', checks['DAY'], expiry_filter=definition.expiry_filter, override_cache_mode='on', verbose=checks['Context'].quiet)
             assert enrich.cache_info.full_file_name == path and not enrich.cache_info.last_cached
             # Parquet can restore object strings as pandas StringDtype.
             original = checks['day'].restore_object_strings(original, checks['day'].SCHEMA_ENRICHED_DAY)
             checks['pd'].testing.assert_frame_equal(fresh, original)
-            enrich('SPX', checks['DAY'], override_cache_mode='cacheonly', verbose=checks['Context'].quiet)
+            enrich('SPX', checks['DAY'], expiry_filter=definition.expiry_filter, override_cache_mode='cacheonly', verbose=checks['Context'].quiet)
             assert enrich.cache_info.last_cached
             # A new aggregate key forces assembly from the existing daily cache.
             fields = {{'is_valid', 'pure_strike'}}
@@ -968,7 +976,8 @@ def test_batch_refresh_refits_each_model_once_and_keeps_its_inputs(tmp_path) -> 
             args = ['SPX', '--date', str(checks['DAY']), '--workers', '1', '--threading', '--smoothness', '0']
             for population in ['all', 'flt']:
                 assert CliRunner().invoke(arbfree.main, args + ['--population', population]).exit_code == 0
-            assert fits == [None, None], fits        # the linear full-book fit, then the reduced set selected from it
+            # the linear full-book fit; for the reduced set, the linear full-book fit with its own cleaning, then the set selected from it
+            assert fits == [None, None, None], fits
             fits.clear()
             for population in ['all', 'flt']:
                 result = CliRunner().invoke(arbfree.main, args + ['--population', population, '--refresh'])
@@ -994,7 +1003,7 @@ def test_bad_days_per_ticker_are_sets() -> None:
 
 def test_migration_order_refreshes_cleaning_full_book_and_selection(tmp_path) -> None:
     # A cleaning change (here: one expiry declared irregular, as for a market closure) reaches the stored fits only
-    # through the documented order: widb.day --refresh, then the full book, then the reduced set with --refresh-selection.
+    # through the documented order: widb.day --refresh for both cleanings, then the full book, then the reduced set with --refresh-selection.
     script = dedent(f"""
         import runpy
         from types import SimpleNamespace
@@ -1017,6 +1026,8 @@ def test_migration_order_refreshes_cleaning_full_book_and_selection(tmp_path) ->
             patch.setattr(day, 'IRREGULAR_EXPIRES', set(day.IRREGULAR_EXPIRES) | {{__import__('pandas').Timestamp(closed).date()}})
             # 1. cleaned days
             assert CliRunner().invoke(day.main, ['SPX', '--period', str(DAY), str(DAY), '--workers', '1', '--threading', '--refresh']).exit_code == 0
+            assert CliRunner().invoke(day.main, ['SPX', '--period', str(DAY), str(DAY), '--workers', '1', '--threading', '--refresh',
+                                                 '--liquidity', 'traded', '--forward-weighting', 'spread']).exit_code == 0
             # a fit-only refresh of the reduced set still selects from the old linear fit
             assert CliRunner().invoke(arbfree.main, args + ['--population', 'flt', '--refresh']).exit_code == 0
             assert expiries(model_flt()) == before_flt

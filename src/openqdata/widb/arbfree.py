@@ -39,6 +39,7 @@ from openqdata.widb.day import (
     _IMPLIED_VOL_CALC_EPS,
     ENRICHED_PER_DAY_FIELDS,
     ENRICHED_PER_EXPIRY_FIELDS,
+    REDUCED_SET_FILTER,
     SCHEMA_ENRICHED_DAY,
     ExpiryFilter,
     RawDayFilter,
@@ -451,7 +452,7 @@ def timing_table(passes: list[dict]) -> str:
 @click.option('--refresh', is_flag=True, help="Recompute and overwrite existing fits; their inputs (cleaned days, the reduced-set selection) are read from the cache")
 @click.option('--refresh-selection', 'refresh_selection', is_flag=True, help="With --refresh and the reduced set: first refit the linear full-book fit the selection is made from")
 @click.option('--liquidity', type=click.Choice(["open_interest", "traded", "quotes"]), default="open_interest", show_default=True,
-              help="Expiry filter: what makes a strike count as live; 'traded' reproduces version 1.0")
+              help="Expiry filter of the full book: what makes a strike count as live; 'traded' reproduces version 1.0. The reduced set always uses REDUCED_SET_FILTER")
 @click.option('--forward-weighting', 'forward_weighting', type=click.Choice(["kernel", "spread"]), default="kernel", show_default=True,
               help="Expiry filter: weights of the implied forward; 'spread' reproduces version 1.0")
 @click.option('--report', type=click.Path(dir_okay=False), default=None, help="Write the timing table of this run to this Markdown file")
@@ -534,7 +535,9 @@ def main(tickers : list[str],
         # Returns the time taken and the error, None on success: one bad day must not stop the run.
         t0 = time.time()
         try:
-            common = dict(raw_day_filter=raw_day_filter, expiry_filter=expiry_filter, raise_if_bad_day=False, verbose=Context.quiet)
+            # the reduced set keeps the cleaning of the SANOS paper; --liquidity and --forward-weighting apply to the full book
+            common = dict(raw_day_filter=raw_day_filter, expiry_filter=expiry_filter if population == "all" else REDUCED_SET_FILTER,
+                          raise_if_bad_day=False, verbose=Context.quiet)
             if cache_mode != "update":
                 kwargs = dict(override_cache_mode=cache_mode, cache_generate_only=True, **common)
                 if population == "all":
@@ -556,7 +559,7 @@ def main(tickers : list[str],
                         enriched = enrich_day( ticker, d, override_cache_mode="on", **common )
                         mk_arb_free_day( ticker, d, enriched_data=enriched, mk_arb_free=fit_config(timeout_seconds=mk_arb_free.timeout_seconds),
                                          override_cache_mode="update", cache_generate_only=True, **common )
-                    selected = _selected( ticker, d, mk_arb_free, raw_day_filter, expiry_filter, OptionsFilter(normalize=False),
+                    selected = _selected( ticker, d, mk_arb_free, raw_day_filter, REDUCED_SET_FILTER, OptionsFilter(normalize=False),
                                           False, "on", Context.quiet )
                     fit_sanos_day( ticker, d, mk_arb_free, selected=selected, override_cache_mode="update",
                                    cache_generate_only=True, **common )

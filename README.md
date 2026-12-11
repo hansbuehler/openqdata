@@ -17,14 +17,13 @@ python -m pip install openqdata
 
 [Getting started](https://github.com/hansbuehler/openqdata/blob/main/docs/getting-started.md) lists the providers and sets up data locations; the [arbfree guided walk](https://github.com/hansbuehler/openqdata/blob/main/docs/arbfree.md#guided-walk-fit-and-visualize) runs without any data.
 
-## Update: version 1.1 of the benchmark data (not backward compatible)
+## Update in 0.4.0: full books cleaned by open interest (not backward compatible)
 
-openqdata 0.4.0 changes how the WIDB benchmark days are cleaned and fitted. Data built with earlier releases (version 1.0) are not reused: the next build cleans and fits every day again.
+1. **Full book: open interest instead of trades (new default).** An expiry of the full book is kept if at least ten of its strikes have a call or put with open interest, and at least four have both; earlier releases required a trade on the day. The implied forward weights strikes by their parity spread and by a Gaussian kernel around the money. More expiries and strikes are kept. The new setting has its own cache keys, so the next build creates a new data set; data built with earlier releases remain valid and are read with `ExpiryFilter(liquidity="traded", forward_weighting="spread")`, or `--liquidity traded --forward-weighting spread` for `widb.day` and `widb.arbfree`.
+2. **Reduced set: unchanged, the setting of the [SANOS paper](https://arxiv.org/abs/2601.11209).** At most 1,000 options per day, from expiries with traded strikes (`REDUCED_SET_FILTER`). It is published for SPX only and shows how much faster a fit to fewer options is. RUT and NDX are published for the full book only.
+3. **Faster SANOS fits (bug fix).** The interior-point solution of the SANOS surface fit is used directly; the conversion to a vertex solution that followed often failed on large days and restarted the fit with a slower solver. Each quote's model price also enters the problem once instead of once per constraint. This applies to every fit and cannot be switched off. Results change within the solver's tolerance; stored fits stay valid, and `--refresh` refits them with the new solver.
 
-1. **Open interest instead of trades (new default).** An expiry is kept if at least ten of its strikes have a call or put with open interest, and at least four have both. Version 1.0 required a trade on the day. The implied forward now weights strikes by their parity spread and by a Gaussian kernel around the money. More expiries and strikes are kept, and thinly traded indices can be fitted. To reproduce version 1.0, pass `ExpiryFilter(liquidity="traded", forward_weighting="spread")`, or `--liquidity traded --forward-weighting spread` to `widb.day` and `widb.arbfree`.
-2. **Faster SANOS fits (bug fix).** The interior-point solution of the SANOS surface fit is used directly; the conversion to a vertex solution that followed often failed on large days and restarted the fit with a slower solver. Each quote's model price also enters the problem once instead of once per constraint. This applies to all fits and cannot be switched off. The fitted surfaces change within the solver's tolerance.
-
-All results in this documentation, including comparisons with the [SANOS paper](https://arxiv.org/abs/2601.11209) (which fits the reduced set of at most 1,000 options per day), use version 1.1. See the [changelog](https://github.com/hansbuehler/openqdata/blob/main/CHANGELOG.md).
+See the [changelog](https://github.com/hansbuehler/openqdata/blob/main/CHANGELOG.md).
 
 ## Building the SANOS benchmark data set, 2005–2025
 

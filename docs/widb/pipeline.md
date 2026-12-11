@@ -121,7 +121,9 @@ Source: [WIDB fit adapter](../../src/openqdata/widb/arbfree.py), [MkArbFree and 
 
 ## 4. The reduced set: `OptionsFilter`
 
-`fit_sanos_day` selects the reduced set from the benchmark linear fit of the full book, `fit_config(0)`, and fits it:
+**Setting of the SANOS paper.** The reduced set reproduces the setting of the [SANOS paper](https://arxiv.org/abs/2601.11209): at most 1,000 options per day, from expiries whose strikes traded on the day. Its cleaning is `REDUCED_SET_FILTER = ExpiryFilter(liquidity="traded", forward_weighting="spread")`, not the open-interest default of the full book, and every reduced-set function uses it by default. Reduced-set data are published for SPX only; they show how much faster a fit to fewer options is.
+
+`fit_sanos_day` selects the reduced set from the benchmark linear fit of the full book with that cleaning, `fit_config(0)`, and fits it:
 
 ```python
 from datetime import date
