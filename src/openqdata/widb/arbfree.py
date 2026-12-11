@@ -450,10 +450,10 @@ def timing_table(passes: list[dict]) -> str:
 @click.option('--threading', is_flag=True, help="Use only threading, no multiprocessing")
 @click.option('--refresh', is_flag=True, help="Recompute and overwrite existing fits; their inputs (cleaned days, the reduced-set selection) are read from the cache")
 @click.option('--refresh-selection', 'refresh_selection', is_flag=True, help="With --refresh and the reduced set: first refit the linear full-book fit the selection is made from")
-@click.option('--liquidity', type=click.Choice(["traded", "open_interest", "quotes"]), default="traded", show_default=True,
-              help="Expiry filter: what makes a strike count as live (version 1.1 option)")
-@click.option('--forward-weighting', 'forward_weighting', type=click.Choice(["spread", "kernel"]), default="spread", show_default=True,
-              help="Expiry filter: weights of the implied forward (version 1.1 option)")
+@click.option('--liquidity', type=click.Choice(["open_interest", "traded", "quotes"]), default="open_interest", show_default=True,
+              help="Expiry filter: what makes a strike count as live; 'traded' reproduces version 1.0")
+@click.option('--forward-weighting', 'forward_weighting', type=click.Choice(["kernel", "spread"]), default="kernel", show_default=True,
+              help="Expiry filter: weights of the implied forward; 'spread' reproduces version 1.0")
 @click.option('--report', type=click.Path(dir_okay=False), default=None, help="Write the timing table of this run to this Markdown file")
 def main(tickers : list[str],
         period : list[dt.datetime],

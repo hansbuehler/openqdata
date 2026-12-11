@@ -608,8 +608,8 @@ class ExpiryFilter:
     """ How to filter expiries to be able to compute implied forwards """
     num_min_either_traded : int = 10       # Drop expiries with less than this number of either calls or puts traded for a given strike.
     num_min_both_traded   : int = 4        # Drop expiries with less than this number of both calls and puts traded for a given strike.q
-    liquidity             : str = "traded" # What makes a strike count for the two thresholds and the forward weights: "traded" (volume), "open_interest", or "quotes" (every paired strike: both sides quoted).
-    forward_weighting     : str = "spread" # Forward weights: "spread" (inverse parity spread) or "kernel" (inverse spread times a Gaussian kernel in NMS5 around a first forward).
+    liquidity             : str = "open_interest" # What makes a strike count for the two thresholds and the forward weights: "open_interest" (version 1.1), "traded" (volume; version 1.0), or "quotes" (every paired strike: both sides quoted).
+    forward_weighting     : str = "kernel" # Forward weights: "kernel" (inverse spread times a Gaussian kernel in NMS5 around a first forward; version 1.1) or "spread" (inverse parity spread; version 1.0).
     min_pure_spread       : float = 1E-6
     min_implied_vol       : float = 0.01
     max_implied_vol       : float = 5.0
@@ -629,7 +629,7 @@ class ExpiryFilter:
 
     def __unique_hash__(self, unique_hash, debug_trace) -> tuple[str, dict]:
         # Preserve the former normalize=False encoding for existing cache IDs.
-        # The default liquidity is left out, so that existing cache IDs are unchanged.
+        # The version 1.0 settings are left out, so that cache IDs of data built with version 1.0 are unchanged.
         defaults = {"liquidity": "traded", "forward_weighting": "spread"}
         fields = {k: v for k, v in vars(self).items() if not (k in defaults and v == defaults[k])}
         return type(self).__qualname__, fields | {"normalize": False}
@@ -1101,13 +1101,18 @@ from openqdata.widb import _cli_defaults
 @click.option('--workers', default=_cli_defaults.workers, help='Number of workers; WRDS allows at most four connections', type=int, show_default=True)
 @click.option('--threading', is_flag=True, help="Use only threading, no multiprocessing")
 @click.option('--refresh', is_flag=True, help="Recompute the cleaned days from the cached downloads, overwriting them; downloads are not repeated")
-
+@click.option('--liquidity', type=click.Choice(["open_interest", "traded", "quotes"]), default="open_interest", show_default=True,
+              help="Expiry filter: what makes a strike count as live; 'traded' reproduces version 1.0")
+@click.option('--forward-weighting', 'forward_weighting', type=click.Choice(["kernel", "spread"]), default="kernel", show_default=True,
+              help="Expiry filter: weights of the implied forward; 'spread' reproduces version 1.0")
 def main(tickers : list[str],
         period : list[dt.datetime], 
         exclude_halfdays : bool, 
         workers : int, 
         threading : bool, 
-        refresh : bool):
+        refresh : bool,
+        liquidity : str,
+        forward_weighting : str):
 
     verify_inp( len(tickers) > 0, "At least one ticker must be specified")
     verify_inp( period is not None and len(period) == 2, "A start and end date must be specified")
@@ -1118,7 +1123,7 @@ def main(tickers : list[str],
     date_range         = DateRange(start=to_date(start), end=to_date(end), exclude_half_days=exclude_halfdays)
     pool_config        = PoolConfig(num_workers=workers, threading=threading)
     raw_day_filter     = RawDayFilter()   
-    expiry_filter      = ExpiryFilter()
+    expiry_filter      = ExpiryFilter(liquidity=liquidity, forward_weighting=forward_weighting)
     dates              = sorted( set(date_range.get_business_days())-set(BAD.DAYS_ALL) )
 
     verbose = Context.all

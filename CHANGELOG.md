@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased (0.4.0)
+
+- **Not backward compatible:** WIDB benchmark data version 1.1. `ExpiryFilter` counts strikes with open interest instead of traded strikes (`liquidity="open_interest"`), and weights the implied forward with a kernel around the money (`forward_weighting="kernel"`). Version 1.0 remains available with `liquidity="traded", forward_weighting="spread"` and the `--liquidity` and `--forward-weighting` options of `widb.day` and `widb.arbfree`. `ExpiryFilter(liquidity="quotes")` counts every strike with a call and a put quoted.
+- Fixed: the SANOS surface fit converted HiGHS's interior-point solution to a vertex solution; on large days this step ended imprecise, HiGHS reported an unknown status and the fit restarted in Clarabel, taking two to three times as long. The interior-point solution is now used directly, and each quote's model price enters the linear program once. Fits change within the solver's tolerance; `MkArbFree` version 0.59.
+- Fixed: an expiry for which no strike at intrinsic value can be placed below or above its quotes, or which the volatility checks leave without quotes, is dropped instead of failing the day.
+
 ## 0.3.6
 
 - Fixed: `MassiveClient.get_splits` stored `split_from` and `split_to` as integers, which truncated ratios that are not whole numbers (1 to 1.05 for a stock dividend became 1 to 1). They are now floats; cache version 0.2, so stored splits are fetched again. Ticker calendars use only the split dates and are unaffected.

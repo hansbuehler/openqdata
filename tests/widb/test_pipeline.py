@@ -31,6 +31,7 @@ from openqdata.widb.timeseries import TimeSeriesDefinition, build_time_series
 
 _synthetic = runpy.run_path(str(Path(__file__).resolve().parents[1] / "stored_data/synthetic_widb.py"))
 synthetic_day, call_price = _synthetic["provider_day"], _synthetic["call_price"]
+V10_FILTER = ExpiryFilter(liquidity="traded", forward_weighting="spread")   # version 1.0 cleaning
 DAY = date(2005, 11, 21)
 QUIET = Context.quiet
 
@@ -154,7 +155,7 @@ def test_implied_forward_uses_inverse_spread_weights_on_both_traded_strikes(mark
     lower = group.mkt_call_bid - group.mkt_put_ask + group.df * group.strike
     weight = ((group.mkt_call_log_volume > 0) & (group.mkt_put_log_volume > 0)) / np.maximum(upper - lower, .001)
     expected = float((weight * (upper + lower) / 2).sum() / weight.sum() / group.df.iloc[0])
-    enriched = enrich_day("SPX", DAY, raw_data=modified, override_cache_mode="off", verbose=QUIET)
+    enriched = enrich_day("SPX", DAY, raw_data=modified, expiry_filter=V10_FILTER, override_cache_mode="off", verbose=QUIET)
     fwd = enriched.groupby("expiry_id").fwd.unique().map(lambda v: float(v.item()))
     assert fwd[expiry] == pytest.approx(expected, rel=1e-6)
     assert fwd.drop(expiry).to_dict() == baseline.groupby("expiry_id").fwd.first().drop(expiry).astype(float).to_dict()
@@ -205,7 +206,7 @@ def test_implied_forward_reconciles_every_strike_when_possible(market_day) -> No
     weight = ((group.mkt_call_log_volume > 0) & (group.mkt_put_log_volume > 0)) / np.maximum(upper - lower, .001)
     weighted = float((weight * (upper + lower) / 2).sum() / weight.sum())
     assert weighted > upper.min()  # the weighted mean alone leaves some strike's bands disjoint
-    enriched = enrich_day("SPX", DAY, raw_data=modified, override_cache_mode="off", verbose=QUIET)
+    enriched = enrich_day("SPX", DAY, raw_data=modified, expiry_filter=V10_FILTER, override_cache_mode="off", verbose=QUIET)
     forward = float(enriched.loc[enriched.expiry_id == expiry, "fwd"].iloc[0])
     assert forward * discount == pytest.approx(upper.min(), rel=1e-6)   # the nearest edge of the common window
 
@@ -236,7 +237,7 @@ def test_long_dated_discount_factor_is_implied_from_parity(market_day) -> None:
     modified = raw.copy(deep=True)
     shifted = modified.expiry_id.isin([short, long])
     modified.loc[shifted, "df"] = (modified.loc[shifted, "df"].astype(float) * 1.01).astype(np.float32)
-    enriched = enrich_day("SPX", DAY, raw_data=modified, override_cache_mode="off", verbose=QUIET)
+    enriched = enrich_day("SPX", DAY, raw_data=modified, expiry_filter=V10_FILTER, override_cache_mode="off", verbose=QUIET)
     per_expiry = enriched.groupby("expiry_id")[["df", "fwd", "tte_y"]].first().astype(float)
     true_df = raw.groupby("expiry_id").df.first().astype(float)
     # long-dated: the discount factor is moved back into the range the quotes allow, and the forward recovered
@@ -333,10 +334,10 @@ def test_discount_factors_interpolate_rates_in_calendar_days(provider_inputs, mo
 
 
 def test_expiry_filter_removal_preserves_existing_cache_ids() -> None:
-    # The default IDs. The default fit is the benchmark linear fit, fit_config(); its ID includes the method and the reweighting.
-    config = ExpiryFilter()
+    # The version 1.0 IDs are unchanged. The default fit is the benchmark linear fit, fit_config(); its ID includes the method and the reweighting.
+    config = V10_FILTER
     raw = RawDayFilter()
-    definition = TimeSeriesDefinition()
+    definition = TimeSeriesDefinition(expiry_filter=config)
     assert not hasattr(config, "normalize")
     expected = "enrich/nat,eth=10,bth=4,mps=1e-06,miv=0.01,xiv c0d81d91/SPX/2005-11-21"
     assert day._uid("SPX", DAY, raw, config) == expected
@@ -345,6 +346,8 @@ def test_expiry_filter_removal_preserves_existing_cache_ids() -> None:
     for name, value in dict(num_min_either_traded=11, num_min_both_traded=5,
                             min_pure_spread=2e-6, min_implied_vol=.02, max_implied_vol=4.).items():
         assert day._uid("SPX", DAY, raw, replace(config, **{name: value})) != expected
+    # version 1.1, the default, is stored separately
+    assert day._uid("SPX", DAY, raw, ExpiryFilter()) != expected
 
 
 def test_raw_cleaning_rejects_bad_quotes_before_pairing(provider_inputs, monkeypatch) -> None:
@@ -412,7 +415,7 @@ def test_enrichment_trade_requirements_are_per_expiry(market_day, either: int, b
         row = mask & (modified.strike == strike)
         if i < either: modified.loc[row, "mkt_call_log_volume"] = np.float32(np.log10(2.))
         if i < both: modified.loc[row, "mkt_put_log_volume"] = np.float32(np.log10(2.))
-    enriched = enrich_day("SPX", DAY, raw_data=modified, override_cache_mode="off", verbose=Context.quiet)
+    enriched = enrich_day("SPX", DAY, raw_data=modified, expiry_filter=V10_FILTER, override_cache_mode="off", verbose=Context.quiet)
     assert (expiry in set(enriched.expiry_id)) == keep
     assert set(baseline.expiry_id) - {expiry} <= set(enriched.expiry_id)
     if keep:
