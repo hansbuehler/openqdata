@@ -59,7 +59,7 @@ Spot, previous-day spot, a zero curve and provider forwards are required. Maturi
 
 | Rule | Default |
 |---|---|
-| Live strikes per expiry | At least 10 strikes where the call or the put has open interest, and at least 4 where both have. Checked before and after the price cleaning below. `liquidity="traded"` counts strikes that traded on the day instead (the reduced set, and data built before 0.4.0). |
+| Live strikes per expiry | At least 10 strikes where the call or the put has open interest, and at least 4 where both have. Checked before and after the price cleaning below. `liquidity="traded"` counts strikes that traded on the day instead, as for the reduced set. [Changed default eligible option filters in 0.4.0](https://github.com/hansbuehler/openqdata/blob/main/CHANGELOG.md#040). |
 | Discount factor and implied forward | From the zero curve and put-call parity, corrected so that one forward reconciles every strike where the quotes allow it; strikes are weighted by their parity spread and a Gaussian kernel around the money (`forward_weighting="kernel"`). See [forwards and WRDS data issues](forwards.md). |
 | Call quotes | Each row's call market and parity-converted put market are combined into one call quote, `call_bid` / `call_ask`. Rows with a nonpositive quote or a spread below `1e-6` in normalized units are removed. |
 | Implied volatility | Bid and ask must invert to a volatility between 1% and 500%; rows that cannot be repriced within tolerance are removed. |
@@ -299,40 +299,3 @@ series = build_time_series(ticker, DateRange(day, day, exclude_half_days=False),
 - `TimeSeriesDefinition()` uses the benchmark linear fit, `fit_config(0)`, by default.
 
 Source: [timeseries.py](../../src/openqdata/widb/timeseries.py), [field reference](fields.md).
-
-## Upgrading a copy built before 0.3.4
-
-Release 0.3.4 changed the cleaning without changing a cache version: expiries on the market closures 2018-12-05 and 2025-01-09 are dropped on every day, and 2018-12-04 and 2025-01-08 are no longer excluded. A copy built with an earlier release keeps its old results for the affected days until they are refreshed. Such a copy is cleaned with the trade rule, so every command below passes the settings of [data built before 0.4.0](#data-built-before-040). Refresh in this order, since each step reads the previous one from the cache:
-
-```sh
-TRADED="--liquidity traded --forward-weighting spread"
-LEVELS="--smoothness 0 --smoothness 0.1 --smoothness 0.25"
-# 1. cleaned days (recomputed from the cached downloads; the two new days are downloaded)
-python -m openqdata.widb.day SPX --period 2018-10-30 2018-12-04 --refresh $TRADED
-python -m openqdata.widb.day NDX --period 2018-11-07 2018-12-04 --refresh $TRADED
-python -m openqdata.widb.day SPX RUT NDX --period 2018-12-04 2018-12-04 $TRADED
-python -m openqdata.widb.day SPX RUT NDX --period 2025-01-08 2025-01-08 $TRADED
-# 2. full-book fits, including the linear fit the reduced set is selected from
-python -m openqdata.widb.arbfree SPX --period 2018-10-30 2018-12-04 --population all $LEVELS --refresh $TRADED
-python -m openqdata.widb.arbfree NDX --period 2018-11-07 2018-12-04 --population all $LEVELS --refresh $TRADED
-python -m openqdata.widb.arbfree RUT --date 2018-12-04 --population all $LEVELS --refresh $TRADED
-python -m openqdata.widb.arbfree SPX RUT NDX --date 2025-01-08 --population all $LEVELS --refresh $TRADED
-# 3. reduced-set fits, with a new selection (the reduced set always uses the trade rule)
-python -m openqdata.widb.arbfree SPX --period 2018-10-30 2018-12-04 --population flt $LEVELS --refresh --refresh-selection
-python -m openqdata.widb.arbfree NDX --period 2018-11-07 2018-12-04 --population flt $LEVELS --refresh --refresh-selection
-python -m openqdata.widb.arbfree RUT --date 2018-12-04 --population flt $LEVELS --refresh --refresh-selection
-python -m openqdata.widb.arbfree SPX RUT NDX --date 2025-01-08 --population flt $LEVELS --refresh --refresh-selection
-# 4. check the SPX reduced set, the only part of such a copy with a published reference
-for eta in 0 0.1 0.25; do
-  python -m openqdata.widb.verify SPX --population flt --smoothness $eta --period 2018-10-30 2018-12-04
-  python -m openqdata.widb.verify SPX --population flt --smoothness $eta --date 2025-01-08
-done
-```
-
-Add the `--timeout-seconds`, `--workers` and `--threads` options of the [batch command](#batch-command) as for a full build. `--refresh` alone refits only the fits and reads their inputs from the cache; for the reduced set, `--refresh-selection` first refits the linear full-book fit from the cached cleaned day, so that the selection follows it. Days in the periods that had no closure-day expiry are recomputed unchanged. The published references of the full book and of RUT and NDX are for the open-interest data of 0.4.0, so the trade-rule full book of such a copy cannot be checked against them.
-
-## Data built before 0.4.0
-
-Up to 0.3.x the full book was cleaned with the trade rule: an expiry was kept only if at least ten of its strikes had a call or put that *traded* on the day, and at least four had both, and the implied forward was estimated from the traded strikes only. Long-dated index options are quoted every day but rarely trade, so that rule removed most of them: at the median day it kept quotes out to 1.0 year for SPX and 0.2 years for RUT and NDX, against 2.6 and 2.2 years with open interest.
-
-Those data remain valid under their own cache keys. Read them with `ExpiryFilter(liquidity="traded", forward_weighting="spread")`, or `--liquidity traded --forward-weighting spread` for `widb.day` and `widb.arbfree`. On the quotes that both cleanings keep, the fits agree.

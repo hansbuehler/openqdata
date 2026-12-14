@@ -17,17 +17,11 @@ python -m pip install openqdata
 
 [Getting started](https://github.com/hansbuehler/openqdata/blob/main/docs/getting-started.md) lists the providers and sets up data locations; the [arbfree guided walk](https://github.com/hansbuehler/openqdata/blob/main/docs/arbfree.md#guided-walk-fit-and-visualize) runs without any data.
 
-## Update in 0.4.0: full books cleaned by open interest (not backward compatible)
-
-1. **Full book: open interest instead of trades (new default).** An expiry of the full book is kept if at least ten of its strikes have a call or put with open interest, and at least four have both; earlier releases required a trade on the day. The implied forward weights strikes by their parity spread and by a Gaussian kernel around the money. More expiries and strikes are kept. The new setting has its own cache keys, so the next build creates a new data set; data built with earlier releases remain valid and are read with `ExpiryFilter(liquidity="traded", forward_weighting="spread")`, or `--liquidity traded --forward-weighting spread` for `widb.day` and `widb.arbfree`.
-2. **Reduced set: unchanged, the setting of the [SANOS paper](https://arxiv.org/abs/2601.11209).** At most 1,000 options per day, from expiries with traded strikes (`REDUCED_SET_FILTER`). It is published for SPX only and shows how much faster a fit to fewer options is. RUT and NDX are published for the full book only.
-3. **Faster SANOS fits (bug fix).** The interior-point solution of the SANOS surface fit is used directly; the conversion to a vertex solution that followed often failed on large days and restarted the fit with a slower solver. Each quote's model price also enters the problem once instead of once per constraint. This applies to every fit and cannot be switched off. Results change within the solver's tolerance; stored fits stay valid, and `--refresh` refits them with the new solver.
-
-See the [changelog](https://github.com/hansbuehler/openqdata/blob/main/CHANGELOG.md).
-
 ## Building the SANOS benchmark data set, 2005–2025
 
-This builds the SANOS fits with smoothness 0.1 to the full SPX option book for every business day from 2005-01-03 to 2025-08-29 (5,193 days) in your own data location, and checks it against the published reference. The data come from OptionMetrics through your WRDS account; they are licensed and never leave your machine.
+See the [changed default eligible option filters in 0.4.0](https://github.com/hansbuehler/openqdata/blob/main/CHANGELOG.md#040).
+
+This builds the SANOS fits with smoothness 0.1 to the full SPX option book for every business day from 2005-01-03 to 2025-08-29 (5,195 days) in your own data location, and checks it against the published reference. The data come from OptionMetrics through your WRDS account; they are licensed and never leave your machine.
 
 **1. Configure access and storage.**
 

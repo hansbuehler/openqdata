@@ -36,28 +36,3 @@ def test_synthetic_notebook_runs():
         source = "".join(cell["source"])
         source = "\n".join(line for line in source.splitlines() if not line.lstrip().startswith(("%", "!")))   # notebook magics
         exec(compile(source, f"{path.name} cell {i}", "exec"), namespace)
-
-
-def test_upgrade_recipe_fits_every_cleaned_day_on_both_option_sets():
-    """Every ticker and period cleaned by the pre-0.3.4 upgrade recipe in docs/widb/pipeline.md is refitted on both option sets."""
-    text = (DOC.parent / "widb" / "pipeline.md").read_text(encoding="utf-8")
-    recipe = re.findall(r"```sh\n(.*?)```", text.split("## Upgrading a copy built before 0.3.4", 1)[1], flags=re.S)[0]
-
-    def scope(line):
-        tickers = re.findall(r"\b(SPX|RUT|NDX)\b", line)
-        period = re.search(r"--period (\S+) (\S+)", line)
-        start, end = (period.group(1), period.group(2)) if period else (re.search(r"--date (\S+)", line).group(1),) * 2
-        return {(t, start, end) for t in tickers}
-
-    lines = [line for line in recipe.splitlines() if line.startswith("python -m openqdata.widb.")]
-    cleaned = set().union(*(scope(line) for line in lines if "widb.day" in line))
-    fitted = {population: set().union(*(scope(line) for line in lines if "widb.arbfree" in line and f"--population {population}" in line))
-              for population in ("all", "flt")}
-    # a day cleaned alone (no --refresh) is new: it must be fitted, on its own or within a refreshed period
-    def covered(item, fits):
-        t, start, end = item
-        return any(ft == t and fs <= start and end <= fe for ft, fs, fe in fits)
-    for population, fits in fitted.items():
-        assert all(covered(item, fits) for item in cleaned), (population, sorted(item for item in cleaned if not covered(item, fits)))
-    # the old copy is cleaned and its full book fitted with the trade rule
-    assert all("$TRADED" in line for line in lines if "widb.day" in line or "--population all" in line)

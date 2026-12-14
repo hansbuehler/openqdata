@@ -4,7 +4,7 @@ The WIDB benchmark data are daily SPX, RUT and NDX option quotes from [OptionMet
 
 openqdata does not ship the data: OptionMetrics data are licensed through your WRDS account. You build them with two commands, check them against a published reference, and read them from your own data location.
 
-**What the data cover.** Since 0.4.0 the full book keeps an expiry if enough of its strikes have open interest, so long-dated options, which are quoted but rarely trade, are kept: at the median day the fitted quotes reach 2.6 years for SPX and 2.2 years for RUT and NDX. Data built with earlier releases, which required trades, remain valid under their own cache keys; see [data built before 0.4.0](pipeline.md#data-built-before-040). The reduced set keeps the trade rule of the SANOS paper and is published for SPX only.
+**What the data cover.** The full book keeps an expiry if enough of its strikes have open interest, so long-dated options, which are quoted but rarely trade, are kept: at the median day the fitted quotes reach 2.6 years for SPX and 2.2 years for RUT and NDX. The reduced set keeps the trade rule of the SANOS paper and is published for SPX only.
 
 **Resources.** The SPX SANOS 0.1 full-book set takes about 15 GB of disk: 5.4 GB of downloads, 3 GB of cleaned days and 6.3 GB of fits. The fit command below uses 12 workers with 2 threads each, so 24 cores; keep workers × threads within your number of cores.
 
@@ -184,7 +184,7 @@ Short maturities end where the quoted strikes end: beyond them the call has no t
 
 | Page | Content |
 |---|---|
-| [Pipeline](pipeline.md) | The daily stages, their settings, the batch command and where results are stored; [data built before 0.4.0](pipeline.md#data-built-before-040) |
+| [Pipeline](pipeline.md) | The daily stages, their settings, the batch command and where results are stored |
 | [Interpolation quality](fit-quality.md) | Fit results for SPX, RUT and NDX at three smoothness levels, both option sets |
 | [Forwards and data issues](forwards.md) | Implied forwards and discount factors; errors in the WRDS data |
 | [Field reference](fields.md) | Every column of the daily rows, the fit statistics and the saved model |

@@ -16,7 +16,7 @@ The benchmark data cover SPX, RUT and NDX. This page tests the pipeline on thinl
 
 ## Cleaning by trades or by open interest
 
-The [expiry filter](pipeline.md#2-validation-and-enrichment-expiryfilter-and-enrich_day) keeps an expiry only if at least ten of its strikes have a call or put that is *live*, and at least four have both. With `ExpiryFilter(liquidity="traded")`, the setting of releases before 0.4.0 and of the reduced set, a contract is live if it **traded** that day. With the default `liquidity="open_interest"` it is live if it has **open interest**; with `liquidity="quotes"` every strike whose call and put are both quoted counts. The same strikes then also carry the weights of the implied forward, here with the kernel weighting around the money (`forward_weighting="kernel"`). An expiry whose forward cannot be computed is dropped, and so is an expiry for which no strike at intrinsic value can be placed below or above its quotes.
+The [expiry filter](pipeline.md#2-validation-and-enrichment-expiryfilter-and-enrich_day) keeps an expiry only if at least ten of its strikes have a call or put that is *live*, and at least four have both. With `ExpiryFilter(liquidity="traded")`, the setting of the reduced set, a contract is live if it **traded** that day. With the default `liquidity="open_interest"` it is live if it has **open interest**; with `liquidity="quotes"` every strike whose call and put are both quoted counts. The same strikes then also carry the weights of the implied forward, here with the kernel weighting around the money (`forward_weighting="kernel"`). An expiry whose forward cannot be computed is dropped, and so is an expiry for which no strike at intrinsic value can be placed below or above its quotes.
 
 ## Results
 

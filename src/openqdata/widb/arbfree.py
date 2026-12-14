@@ -452,9 +452,9 @@ def timing_table(passes: list[dict]) -> str:
 @click.option('--refresh', is_flag=True, help="Recompute and overwrite existing fits; their inputs (cleaned days, the reduced-set selection) are read from the cache")
 @click.option('--refresh-selection', 'refresh_selection', is_flag=True, help="With --refresh and the reduced set: first refit the linear full-book fit the selection is made from")
 @click.option('--liquidity', type=click.Choice(["open_interest", "traded", "quotes"]), default="open_interest", show_default=True,
-              help="Expiry filter of the full book: what makes a strike count as live; 'traded' reproduces version 1.0. The reduced set always uses REDUCED_SET_FILTER")
+              help="Expiry filter of the full book: what makes a strike count as live; 'traded' counts traded strikes. The reduced set always uses REDUCED_SET_FILTER")
 @click.option('--forward-weighting', 'forward_weighting', type=click.Choice(["kernel", "spread"]), default="kernel", show_default=True,
-              help="Expiry filter: weights of the implied forward; 'spread' reproduces version 1.0")
+              help="Expiry filter: weights of the implied forward; 'spread' weights by the parity spread alone")
 @click.option('--report', type=click.Path(dir_okay=False), default=None, help="Write the timing table of this run to this Markdown file")
 def main(tickers : list[str],
         period : list[dt.datetime],

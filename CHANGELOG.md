@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Documentation: 0.4.0 is the baseline. The README update section, the pipeline page's notes on data built before 0.4.0 and the upgrade recipe for copies built before 0.3.4 are removed; the README and the pipeline page link to the 0.4.0 changes. The README's SPX day count is 5,195.
+
 ## 0.4.0
 
 - **Not backward compatible:** the full book is cleaned by open interest. `ExpiryFilter` counts strikes with open interest instead of traded strikes (`liquidity="open_interest"`) and weights the implied forward with a kernel around the money (`forward_weighting="kernel"`). The new setting has new cache keys; data built with earlier releases remain valid under `ExpiryFilter(liquidity="traded", forward_weighting="spread")`. `widb.day` and `widb.arbfree` take `--liquidity` and `--forward-weighting`. `liquidity="quotes"` counts every strike with a call and a put quoted.

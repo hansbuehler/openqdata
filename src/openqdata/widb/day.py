@@ -608,8 +608,8 @@ class ExpiryFilter:
     """ How to filter expiries to be able to compute implied forwards """
     num_min_either_traded : int = 10       # Drop expiries with less than this number of either calls or puts traded for a given strike.
     num_min_both_traded   : int = 4        # Drop expiries with less than this number of both calls and puts traded for a given strike.q
-    liquidity             : str = "open_interest" # What makes a strike count for the two thresholds and the forward weights: "open_interest" (default since 0.4.0), "traded" (volume; earlier releases and the reduced set), or "quotes" (every paired strike: both sides quoted).
-    forward_weighting     : str = "kernel" # Forward weights: "kernel" (inverse spread times a Gaussian kernel in NMS5 around a first forward; default since 0.4.0) or "spread" (inverse parity spread; earlier releases and the reduced set).
+    liquidity             : str = "open_interest" # What makes a strike count for the two thresholds and the forward weights: "open_interest" (default), "traded" (volume; the reduced set), or "quotes" (every paired strike: both sides quoted).
+    forward_weighting     : str = "kernel" # Forward weights: "kernel" (inverse spread times a Gaussian kernel in NMS5 around a first forward; default) or "spread" (inverse parity spread; the reduced set).
     min_pure_spread       : float = 1E-6
     min_implied_vol       : float = 0.01
     max_implied_vol       : float = 5.0
@@ -629,13 +629,13 @@ class ExpiryFilter:
 
     def __unique_hash__(self, unique_hash, debug_trace) -> tuple[str, dict]:
         # Preserve the former normalize=False encoding for existing cache IDs.
-        # The version 1.0 settings are left out, so that cache IDs of data built with version 1.0 are unchanged.
+        # The traded/spread settings are left out of the hash, so that data built with them keep their cache IDs.
         defaults = {"liquidity": "traded", "forward_weighting": "spread"}
         fields = {k: v for k, v in vars(self).items() if not (k in defaults and v == defaults[k])}
         return type(self).__qualname__, fields | {"normalize": False}
 
 #: Cleaning of the reduced set (at most 1,000 options): the setting of the SANOS paper, arXiv:2601.11209. Expiries
-#: need traded strikes and the implied forward weights strikes by their parity spread, as in version 1.0.
+#: need traded strikes and the implied forward weights strikes by their parity spread.
 REDUCED_SET_FILTER = ExpiryFilter(liquidity="traded", forward_weighting="spread")
 
 #: Expiries at least this many business days out may have their discount factor implied from put-call parity.
@@ -1106,9 +1106,9 @@ from openqdata.widb import _cli_defaults
 @click.option('--threading', is_flag=True, help="Use only threading, no multiprocessing")
 @click.option('--refresh', is_flag=True, help="Recompute the cleaned days from the cached downloads, overwriting them; downloads are not repeated")
 @click.option('--liquidity', type=click.Choice(["open_interest", "traded", "quotes"]), default="open_interest", show_default=True,
-              help="Expiry filter: what makes a strike count as live; 'traded' reproduces version 1.0")
+              help="Expiry filter: what makes a strike count as live; 'traded' is the setting of the reduced set")
 @click.option('--forward-weighting', 'forward_weighting', type=click.Choice(["kernel", "spread"]), default="kernel", show_default=True,
-              help="Expiry filter: weights of the implied forward; 'spread' reproduces version 1.0")
+              help="Expiry filter: weights of the implied forward; 'spread' is the setting of the reduced set")
 def main(tickers : list[str],
         period : list[dt.datetime], 
         exclude_halfdays : bool, 
