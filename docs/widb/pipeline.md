@@ -26,8 +26,8 @@ One row is a **paired call and put** at one strike, expiry and settlement. Fits 
 
 | Set | Content | Purpose |
 |---|---|---|
-| `all` (full book) | Every row that passes cleaning and expiry validation | The reference data |
-| `flt` (reduced set) | At most 1,000 liquid, near-the-money rows selected from the full book | Fast fitting only; it is not a data-quality filter |
+| `all` (full book) | Every row that passes cleaning and expiry validation (expiries with open interest) | The reference data; SPX, RUT and NDX |
+| `flt` (reduced set) | At most 1,000 liquid, near-the-money rows from expiries with traded strikes, the setting of the SANOS paper | Fast fitting; SPX only |
 
 ## Stages
 
@@ -59,12 +59,12 @@ Spot, previous-day spot, a zero curve and provider forwards are required. Maturi
 
 | Rule | Default |
 |---|---|
-| Traded strikes per expiry | At least 10 strikes where the call or the put traded, and at least 4 where both traded. Checked before and after the price cleaning below. |
-| Discount factor and implied forward | From the zero curve and put-call parity, corrected so that one forward reconciles every strike where the quotes allow it. See [forwards and WRDS data issues](forwards.md). |
+| Live strikes per expiry | At least 10 strikes where the call or the put has open interest, and at least 4 where both have. Checked before and after the price cleaning below. `liquidity="traded"` counts strikes that traded on the day instead (the reduced set, and data built before 0.4.0). |
+| Discount factor and implied forward | From the zero curve and put-call parity, corrected so that one forward reconciles every strike where the quotes allow it; strikes are weighted by their parity spread and a Gaussian kernel around the money (`forward_weighting="kernel"`). See [forwards and WRDS data issues](forwards.md). |
 | Call quotes | Each row's call market and parity-converted put market are combined into one call quote, `call_bid` / `call_ask`. Rows with a nonpositive quote or a spread below `1e-6` in normalized units are removed. |
 | Implied volatility | Bid and ask must invert to a volatility between 1% and 500%; rows that cannot be repriced within tolerance are removed. |
 
-The traded-strike rules apply to expiries: an untraded strike of a valid expiry is kept. There is no volume, open-interest, maturity or moneyness selection at this stage.
+The live-strike rules apply to expiries: a strike without open interest in a valid expiry is kept. There is no volume, maturity or moneyness selection at this stage.
 
 Enrichment normalizes by the forward: `pure_strike = strike / fwd` and `pure_*_price = price / (df · fwd)`. These dimensionless fields are the fitting inputs. **`call_bid` and `call_ask` are the same quotes in cash units; use them, not the `mkt_*` quotes, as the market of a row.**
 
@@ -324,20 +324,8 @@ python -m openqdata.widb.verify SPX --period 2018-10-30 2018-12-04 --smoothness 
 
 Add the `--timeout-seconds`, `--workers` and `--threads` options of the [batch command](#batch-command) as for a full build. `--refresh` alone refits only the fits and reads their inputs from the cache; for the reduced set, `--refresh-selection` first refits the linear full-book fit from the cached cleaned day, so that the selection follows it. Days in the periods that had no closure-day expiry are recomputed unchanged.
 
-## Version 1.0 and its shortcomings
+## Data built before 0.4.0
 
-The method on this page is **version 1.0**. It is the reference: all published results, the [interpolation quality](fit-quality.md) and the `widb.verify` reference counts are produced with it.
+Up to 0.3.x the full book was cleaned with the trade rule: an expiry was kept only if at least ten of its strikes had a call or put that *traded* on the day, and at least four had both, and the implied forward was estimated from the traded strikes only. Long-dated index options are quoted every day but rarely trade, so that rule removed most of them: at the median day it kept quotes out to 1.0 year for SPX and 0.2 years for RUT and NDX, against 2.6 and 2.2 years with open interest.
 
-**The liquidity rule removes most long-dated expiries.** The [expiry filter](#2-validation-and-enrichment-expiryfilter-and-enrich_day) keeps an expiry only if at least ten of its strikes have a call or put that *traded* on the day, and at least four have both. The implied forward is also estimated from those traded strikes only. Long-dated index options are quoted by market makers every day but rarely trade, so the rule removes them even when their quotes are sound:
-
-| Maturity (2016–2025, one day per month) | up to 1 week | 1 week–1 month | 1–3 months | 3–6 months | 6–12 months | over 1 year |
-|---|---:|---:|---:|---:|---:|---:|
-| Expiries removed, SPX | 0% | 1% | 9% | 35% | 42% | 62% |
-| Expiries removed, RUT | 2% | 18% | 36% | 94% | 99% | 100% |
-| Expiries removed, NDX | 6% | 62% | 69% | 94% | 100% | 100% |
-
-As a result the cleaning keeps a median 52% of OptionMetrics' SPX quotes but only 29% for RUT and 27% for NDX, and RUT and NDX surfaces are fitted to quotes of at most a few months. Days on which almost nothing trades lose every expiry and are [not fitted](fit-quality.md#results-for-rut-and-ndx): 102 RUT days in 2005–2006 and 2 NDX days in 2005. Thinly traded indices such as the Nasdaq-100 micro index (XND) or the Russell 2000 mini index (MRUT) are fitted on very few days.
-
-**Large fits are slow.** A SANOS full-book fit of a 2024–2025 SPX day (about 10,000 quotes) takes 10 to 45 minutes with smoothness 0.1. Most of the time is spent in the linear-programming solver.
-
-**Since 0.4.0 the full book is cleaned by open interest.** `ExpiryFilter()` counts a strike as live if its options have *open interest* instead of having traded that day, and weights the implied forward with a kernel around the money. Open interest shows that a contract is held, without requiring a trade on the day, so far more long-dated expiries are kept. On the quotes that both cleanings keep, the fits match those of version 1.0. The reduced set keeps the trade rule, the setting of the [SANOS paper](#4-the-reduced-set-optionsfilter). The SANOS solver no longer converts its interior-point solution to a vertex solution, a step that failed on large days and handed the fit to a slower solver.
+Those data remain valid under their own cache keys. Read them with `ExpiryFilter(liquidity="traded", forward_weighting="spread")`, or `--liquidity traded --forward-weighting spread` for `widb.day` and `widb.arbfree`. On the quotes that both cleanings keep, the fits agree.

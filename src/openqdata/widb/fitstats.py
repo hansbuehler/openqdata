@@ -60,9 +60,12 @@ def fit_statistics_day(ticker: str, d: dt.date, *,
                        mk_arb_free: MkArbFree = fit_config(),
                        raw_day_filter: RawDayFilter = RawDayFilter(),
                        expiry_filter: ExpiryFilter | None = None,
-                       options_filter: OptionsFilter = OptionsFilter(normalize=False)) -> dict:
+                       options_filter: OptionsFilter = OptionsFilter(normalize=False),
+                       evaluate: tuple[str, ...] = tuple(SETS)) -> dict:
     """
     Fit statistics of the cached model of one day; see :func:`fit_statistics` for the fields.
+
+    The model is evaluated on the option sets in ``evaluate``; the ``within_*_percent`` of the other sets is NaN.
 
     Raises :class:`cdxcore.subdir.CacheMustExistError` if the fit is not cached. If the quotes of one option set are
     not cached, the model is not evaluated on that set and its ``within_*_percent`` is NaN. The reduced set in
@@ -87,7 +90,7 @@ def fit_statistics_day(ticker: str, d: dt.date, *,
                 return filter_options_day(ticker, d, mk_arb_free=fit_config(), options_filter=options_filter, verbose=Context.quiet, **kw("flt"))
             except CacheMustExistError:
                 return None         # the quotes of this set are not cached: no evaluation on it
-        within = {name: _within_percent(model, ticker, d, quotes(name)) for name in within}
+        within.update({name: _within_percent(model, ticker, d, quotes(name)) for name in evaluate})
     return dict(
         num_options=int(stats["num_options"]),
         num_input_expiries=int(stats["num_input_expiries"]),
@@ -110,7 +113,8 @@ def fit_statistics(ticker: str, date_range: DateRange, *,
                    expiry_filter: ExpiryFilter | None = None,
                    options_filter: OptionsFilter = OptionsFilter(normalize=False),
                    skip_missing: bool = False,
-                   workers: int = 1) -> pd.DataFrame:
+                   workers: int = 1,
+                   evaluate: tuple[str, ...] = tuple(SETS)) -> pd.DataFrame:
     """
     Daily fit statistics from the cached fits to one option set (``population``) with one configuration.
 
@@ -120,7 +124,7 @@ def fit_statistics(ticker: str, date_range: DateRange, *,
     * ``num_input_expiries``, ``num_expiries``, ``num_dropped_expiries``: expiries offered, fitted and dropped.
     * ``within_all_percent``, ``within_flt_percent``: percentage of the observations of the full book and of the
       reduced set whose fitted call lies within the fitted call bid/ask. The model is the same in both columns;
-      only the quotes it is measured on differ.
+      only the quotes it is measured on differ. Only the sets in ``evaluate`` are measured; the others are NaN.
     * ``mean_excess``, ``median_excess``: distance outside bid/ask in half-spreads, over the fitted observations
       which are outside (zero if there are none).
     * ``fit_seconds``: solver time of the per-expiry and surface fits.
@@ -138,7 +142,7 @@ def fit_statistics(ticker: str, date_range: DateRange, *,
     def day(d):
         try:
             return fit_statistics_day(ticker, d, population=population, mk_arb_free=mk_arb_free, raw_day_filter=raw_day_filter,
-                                      expiry_filter=expiry_filter, options_filter=options_filter)
+                                      expiry_filter=expiry_filter, options_filter=options_filter, evaluate=evaluate)
         except CacheMustExistError:
             return None
 
@@ -155,7 +159,8 @@ def fit_statistics(ticker: str, date_range: DateRange, *,
     frame = pd.DataFrame.from_dict({d: rows[d] for d in days if rows[d] is not None}, orient="index", columns=COLUMNS)
     frame.index.name = "date"
     fitted = frame[frame.num_expiries > 0]
-    for name, column in (("full book", "within_all_percent"), ("reduced set", "within_flt_percent")):
+    for evaluated in evaluate:
+        name, column = SETS[evaluated], f"within_{evaluated}_percent"
         unevaluated = int(fitted[column].isna().sum())
         if unevaluated:
             warnings.warn(f"{ticker} {population} {mk_arb_free}: {unevaluated} of {len(fitted)} fitted days are not evaluated on the "
@@ -195,6 +200,8 @@ def summary_table(summaries: dict[tuple[str, float | None], dict]) -> str:
     smoothnesses = list(dict.fromkeys(key[1] for key in summaries))
     lines = []
     for evaluated in SETS:
+        if not any(not np.isnan(s[f"mean_within_{evaluated}_percent"]) for s in summaries.values()):
+            continue
         lines += [f"**Quotes of the {SETS[evaluated]} within bid/ask (mean daily)**", "",
                   "| Smoothness | " + " | ".join(f"Model fitted to the {SETS[p]}" for p in populations) + " |",
                   "|---:|" + "---:|" * len(populations)]
@@ -282,6 +289,8 @@ def plot_time_series(stats_by_smoothness: dict[float | None, pd.DataFrame], titl
     panels = [("within_all_percent", "Within bid/ask: full book (%)"), ("within_flt_percent", "Within bid/ask: reduced set (%)"),
               ("mean_excess", "Mean excess (half-spreads)"), ("median_excess", "Median excess (half-spreads)"),
               ("fit_seconds", "Fit time (seconds)"), ("num_options", "Paired options fitted")]
+    panels = [(column, label) for column, label in panels           # sets that were not evaluated have no within panel
+              if any(stats[column].notna().any() for stats in stats_by_smoothness.values())]
     columns = list(stats_by_smoothness.items())
     fig, axs = plt.subplots(len(panels), len(columns), figsize=(6 * len(columns), 3 * len(panels)),
                             sharex=True, sharey="row", squeeze=False)
@@ -298,8 +307,9 @@ def plot_time_series(stats_by_smoothness: dict[float | None, pd.DataFrame], titl
             axs[r, c].grid(alpha=.3)
             if c == 0:
                 axs[r, c].set_ylabel(label)
-    for r in (0, 1):
-        axs[r, 0].set_ylim(0, 100)
+    for r, (column, _) in enumerate(panels):
+        if column.startswith("within_"):
+            axs[r, 0].set_ylim(0, 100)
     fig.suptitle(title, fontsize=14)
     if any_reweighted:
         fig.legend(handles=[Line2D([], [], color=COLOR_SINGLE_FIT, linewidth=1.5, label="daily fits"),
@@ -328,9 +338,10 @@ from openqdata.widb import _cli_defaults
 @click.option("--population", "populations", type=click.Choice(list(SETS)), multiple=True, default=tuple(SETS), show_default=True, help="Option sets whose fits are read; repeat for both")
 @click.option("--exclude-halfdays", "exclude_halfdays", is_flag=True, help="Exclude NYSE early-close days (included by default)")
 @click.option("--skip-missing", is_flag=True, help="Leave out days without a cached fit instead of failing")
+@click.option("--evaluate", "evaluate", type=click.Choice(list(SETS)), multiple=True, help="Option sets the models are measured on; default: the sets in --population")
 @click.option("--within-only", is_flag=True, help="Leave the mean-excess row out of the fit-scope figure")
 @click.option("--workers", default=_cli_defaults.workers, type=int, help="Number of workers")
-def main(ticker: str, period: list[dt.datetime], out: Path, smoothnesses: tuple[float, ...], populations: tuple[str, ...], exclude_halfdays: bool, skip_missing: bool, within_only: bool, workers: int):
+def main(ticker: str, period: list[dt.datetime], out: Path, smoothnesses: tuple[float, ...], populations: tuple[str, ...], exclude_halfdays: bool, skip_missing: bool, evaluate: tuple[str, ...], within_only: bool, workers: int):
     """Write the fit-statistics tables and time-series figures of TICKER from the cached fits."""
     date_range = DateRange(start=period[0].date(), end=period[1].date(), exclude_half_days=exclude_halfdays)
     out.mkdir(parents=True, exist_ok=True)
@@ -339,7 +350,8 @@ def main(ticker: str, period: list[dt.datetime], out: Path, smoothnesses: tuple[
         by_smoothness = all_stats.setdefault(population, {})
         for smoothness in smoothnesses:
             config = fit_config(smoothness)
-            stats = fit_statistics(ticker, date_range, population=population, mk_arb_free=config, skip_missing=skip_missing, workers=workers)
+            stats = fit_statistics(ticker, date_range, population=population, mk_arb_free=config, skip_missing=skip_missing, workers=workers,
+                                   evaluate=evaluate or populations)
             stats.to_csv(out / f"{ticker.lower()}-fit-statistics-{population}-{_eta(config.smoothness)}.csv")
             by_smoothness[config.smoothness] = stats
             summaries[(population, config.smoothness)] = summarize(stats)

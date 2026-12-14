@@ -1,17 +1,17 @@
 # Interpolation quality
 
-The [WIDB benchmark data](pipeline.md) pair cleaned option quotes with an arbitrage-free SANOS interpolation. This page defines how closely that interpolation matches the quotes and reports the results of [version 1.0](pipeline.md#version-10-and-its-shortcomings), the reference method, for SPX, the Russell 2000 (RUT) and the Nasdaq-100 (NDX) from 2005-01-03 to 2025-08-29, NYSE early-close days included. All three use the same pipeline and the same [settings per smoothness](pipeline.md#default-settings-per-smoothness).
+The [WIDB benchmark data](pipeline.md) pair cleaned option quotes with an arbitrage-free SANOS interpolation. This page defines how closely that interpolation matches the quotes and reports the results of the current method (0.4.0: full books cleaned by open interest) for SPX, the Russell 2000 (RUT) and the Nasdaq-100 (NDX) from 2005-01-03 to 2025-08-29, NYSE early-close days included. All three use the same pipeline and the same [settings per smoothness](pipeline.md#default-settings-per-smoothness).
 
 ## Two option sets
 
 A model is fitted to one of two sets of a day's options:
 
-- **Full book (`all`):** every paired quote that passes the cleaning. This is the reference set.
-- **Reduced set (`flt`):** a selection of at most 1,000 liquid, near-the-money options from the full book. It exists only to make fitting fast.
+- **Full book (`all`):** every paired quote that passes the cleaning, which keeps expiries with enough strikes with open interest. This is the reference set, published for SPX, RUT and NDX.
+- **Reduced set (`flt`):** the setting of the SANOS paper: expiries cleaned by the trade rule (enough strikes where an option traded), then at most 1,000 liquid, near-the-money options. It shows how much faster fitting gets with fewer options, and is published for SPX only.
 
 The code calls the set a model is fitted to its `population`.
 
-The share of quotes within bid/ask depends on the quotes it is measured on, so a figure for a model fitted to one set cannot be compared with a figure for a model fitted to the other. Each model is therefore evaluated on both sets, and the results are reported **per set**. Compare numbers within a table, not across the two tables.
+The share of quotes within bid/ask depends on the quotes it is measured on, so a figure for a model fitted to one set cannot be compared with a figure for a model fitted to the other. For SPX each model is therefore evaluated on both sets, and the results are reported **per set**. Compare numbers within a table, not across the two tables.
 
 ## Measures
 
@@ -31,57 +31,56 @@ All 5,195 days from 2005-01-03 to 2025-08-29 have a fit for both sets at every l
 
 | Smoothness | Model fitted to the full book | Model fitted to the reduced set |
 |---:|---:|---:|
-| 0 (linear) | 97.74% | 61.78% |
-| 0.1 | 98.46% | 67.71% |
-| 0.25 | 94.21% | 65.74% |
+| 0 (linear) | 98.29% | 48.55% |
+| 0.1 | 98.81% | 54.23% |
+| 0.25 | 93.93% | 52.65% |
 
-Mean daily share of the full book's quotes within bid/ask. A model fitted to the reduced set has not seen most of these quotes, so its figures here measure extrapolation, not fit.
+Mean daily share of the full book's quotes within bid/ask. A model fitted to the reduced set has not seen most of these quotes, so its figures here measure extrapolation, not fit. About 28% of the full book's quotes lie in expiries the reduced set does not contain, mostly long maturities: the cleaning by open interest keeps expiries out to 2.6 years at the median day, the trade rule to 1.0 year. On the expiries both sets contain, the reduced-set model at 0.1 fits 68.6% of the full book's quotes.
 
 ### Measured on the reduced set
 
 | Smoothness | Model fitted to the full book | Model fitted to the reduced set |
 |---:|---:|---:|
-| 0 (linear) | 98.95% | 99.38% |
-| 0.1 | 99.66% | 99.61% |
-| 0.25 | 93.94% | 95.21% |
+| 0 (linear) | 98.93% | 99.38% |
+| 0.1 | 99.49% | 99.61% |
+| 0.25 | 93.96% | 95.21% |
 
-Mean daily share of the reduced set's quotes within bid/ask. On the same quotes, fitting only the reduced set gains 0.4 points at linear and 1.3 at 0.25, and nothing at 0.1.
+Mean daily share of the reduced set's quotes within bid/ask. On the same quotes, fitting only the reduced set gains 0.5 points at linear, 0.1 at 0.1 and 1.3 at 0.25.
 
 ### Each fit on the quotes it was fitted to
 
 | Fitted to | Smoothness | Days | Reweighted | Days under 90% | Days under 75% | Worst day | Mean excess (half-spreads) | Median of daily median excess | Median options |
 |---|---:|---:|---:|---:|---:|---|---:|---:|---:|
-| full book | 0 | 5,195 | 0 | 2 | 0 | 2006-01-31, 86.8% | 0.384 | 0.132 | 1,474 |
-| full book | 0.1 | 5,195 | 5 | 4 | 0 | 2020-03-16, 79.4% | 0.189 | 0.107 | 1,474 |
-| full book | 0.25 | 5,195 | 133 | 727 | 84 | 2020-03-16, 50.2% | 0.594 | 0.200 | 1,474 |
-| reduced set | 0 | 5,195 | 0 | 2 | 0 | 2006-01-31, 85.5% | 0.340 | 0.041 | 569 |
-| reduced set | 0.1 | 5,195 | 3 | 3 | 0 | 2006-01-31, 85.5% | 0.290 | 0.000 | 569 |
+| full book | 0 | 5,195 | 0 | 1 | 0 | 2006-01-31, 84.1% | 0.419 | 0.139 | 2,490 |
+| full book | 0.1 | 5,195 | 5 | 4 | 0 | 2020-03-16, 79.4% | 0.198 | 0.112 | 2,490 |
+| full book | 0.25 | 5,195 | 155 | 885 | 96 | 2020-03-16, 50.0% | 0.709 | 0.250 | 2,490 |
+| reduced set | 0 | 5,195 | 0 | 2 | 0 | 2018-02-05, 87.3% | 0.343 | 0.040 | 569 |
+| reduced set | 0.1 | 5,195 | 3 | 3 | 0 | 2006-01-31, 84.2% | 0.289 | 0.000 | 569 |
 | reduced set | 0.25 | 5,195 | 173 | 613 | 153 | 2019-10-09, 42.7% | 0.794 | 0.353 | 569 |
 
 ### Run time
 
 | Fitted to | Smoothness | Median fit time per day | Total fit time | Wall time, 12 workers |
 |---|---:|---:|---:|---:|
-| full book | 0 | 1.3 s | 12 h | 1.0 h |
-| full book | 0.1 | 26.2 s | 444 h | 29.6 h |
-| full book | 0.25 | 4.3 s | 289 h | 24.0 h |
-| reduced set | 0 | 0.2 s | 0.4 h | 0.05 h |
-| reduced set | 0.1 | 0.9 s | 2.5 h | 0.23 h |
-| reduced set | 0.25 | 0.5 s | 1.3 h | 0.13 h |
+| full book | 0 | 1.3 s | 9 h | 0.8 h |
+| full book | 0.1 | 9.5 s | 267 h | 22.5 h |
+| full book | 0.25 | 22.7 s | 237 h | 19.9 h |
+| reduced set | 0 | 0.4 s | 0.5 h | 0.08 h |
+| reduced set | 0.1 | 1.0 s | 1.9 h | 0.22 h |
+| reduced set | 0.25 | 0.9 s | 1.9 h | 0.22 h |
 
-Fit time is the solver time of the per-expiry and surface fits; wall time is the batch command's elapsed time for the whole history, including data loading. The full-book fits at 0.1 and 0.25 ran while other jobs shared the machine for long stretches, so their times are on the high side. The reduced set takes minutes for all 21 years against one to thirty hours for the full book.
+Fit time is the solver time of the per-expiry and surface fits; wall time is the batch command's elapsed time for the whole history, including data loading, with 12 workers of two threads each. The reduced set takes minutes for all 21 years against about a day for the full book.
 
-- **Linear.** The shortfall from 100% is mostly the strikes masked in the per-expiry stage, not the surface fit. The two days under 90% are 2006-01-31 (114 quotes) and 2015-11-27.
-- **Reweighting at 0.1** ran on five days: 2006-01-31, 2018-02-05, and 12, 13 and 16 March 2020. On the March 2020 days the share within bid/ask is 79–88%. At this smoothness the surface cannot follow the steep upside skew of those days; the linear surface fits 99.9% of the same quotes.
-- **0.25.** The surface often cannot follow the near-the-money skew in stressed markets, so the share within bid/ask falls in 2015–2016, 2019–2022 and April 2025. 84 days are under 75%, and none under 50%.
-- **Reweighting at 0.25** ran on 133 days, nearly all in 2019–2022, and raised the share within bid/ask by 3.8 points on average (at most 17.8) over the day's first fit. Most of these days stay below 75%. On them the quotes still outside miss by more: the price of raising the count.
-- **The reduced set is harder at 0.25.** Its quotes are concentrated near the money, where the smooth surface misses the skew, so measured on the reduced set the share within bid/ask (93.94%) is below the full book's, unlike at the other levels.
-- **Reduced set.** Its fits are as good as or better than the full-book fits on its own quotes, at a fraction of the time. At 0.25 its weak days are 2019–2022, as for the full book, and 173 days were reweighted. One day stands out on the excess: 2013-02-01 at linear and 0.1, where a single quote of 333 misses by 38 and 136 half-spreads respectively; the share within bid/ask that day is above 98%.
-- **Fit time** at 0.1 rises with the size of the book: seconds before 2015, 25 to 45 minutes per day in 2024–2025.
+- **Linear and 0.1** fit 98.3–99.6% of quotes within bid/ask on either set. The weak days are 2006-01-31 and 12, 13 and 16 March 2020; on the March 2020 days the surface at 0.1 cannot follow the steep upside skew.
+- **Reweighting at 0.1** ran on five full-book days: 2006-01-31, 2018-02-05, and 12, 13 and 16 March 2020.
+- **0.25.** The surface often cannot follow the near-the-money skew in stressed markets, so the share within bid/ask falls in 2019–2022 and April 2025. 96 full-book days are under 75%, 85 of them in 2020–2022, and none under 50%. Reweighting ran on 155 days, nearly all in 2019–2022, and raised the share within bid/ask by 3.6 points on average (at most 17.2) over the day's first fit.
+- **The reduced set is harder at 0.25.** Its quotes are concentrated near the money, where the smooth surface misses the skew. 153 days are under 75% and 3 under 50%.
+- **Excess.** A few days have one far miss: 2013-02-01 in the reduced set, where a single quote of 333 misses by 38 (linear) and 136 (0.1) half-spreads while the share within bid/ask is above 98%.
+- **Fit time** at 0.1 rises with the size of the book: seconds before 2015, a median of 20 minutes per day in 2024–2025.
 
 ### Time series
 
-**Each fit on the quotes it was fitted to.** The full-book models measured on the full book (blue), the reduced-set models measured on the reduced set (green). Days whose fit was reweighted are marked in orange. The excess axis is capped at 10 half-spreads; a few days with one or two far misses go beyond it.
+**Each fit on the quotes it was fitted to.** The full-book models measured on the full book (blue), the reduced-set models measured on the reduced set (green). Days whose fit was reweighted are marked in orange.
 
 ![Each fit on the quotes it was fitted to](../figures/spx-fit-statistics-scope.png)
 
@@ -97,83 +96,60 @@ The detailed figures below have one column per smoothness. Their first two rows 
 
 ## Results for RUT and NDX
 
-RUT and NDX books are much smaller than SPX books: the median day has 362 (RUT) and 420 (NDX) quotes in the full book, against 1,474 for SPX. Their fits are correspondingly faster.
+For RUT and NDX only the full book is published. Their books are smaller than SPX books: the median day has 803 (RUT) and 1,204 (NDX) quotes, against 2,490 for SPX. The cleaning keeps 80% (RUT) and 82% (NDX) of the OptionMetrics options at the median day, against 87% for SPX.
 
-**Days.** Of the 5,197 business days, 2009-02-20 is excluded for RUT (no forward for one expiry; see [excluded dates](#excluded-dates)).
+**Days.** Of the 5,197 business days, 2009-02-20 is excluded for RUT (no forward for one expiry; see [excluded dates](#excluded-dates)). On 2006-11-07 no RUT expiry can be fitted; that day is counted in no table below. Every other day is fitted.
 
-**Days that are not fitted.** The cleaning keeps a share of each day's OptionMetrics options: typically 52% for SPX, 29% for RUT and 27% for NDX (median day). The largest part of the rest (46% for SPX, 59% for RUT, 71% for NDX) is removed by the [expiry filter](pipeline.md#2-validation-and-enrichment-expiryfilter-and-enrich_day), which drops expiries with fewer than ten strikes where a call or put traded, or fewer than four where both traded. Days on which the cleaning keeps less than 3% of the options are not fitted: the pipeline is not designed for books that thin. This applies to 102 RUT days, nearly all in 2005, and 2 NDX days in 2005; on each of them no quote is left. Every other day keeps at least 3.3% of its options and is fitted. On 21 further RUT days the full book (13 to 23 options) is fitted but is too small for the reduced-set selection.
+### Within bid/ask
 
-These days are counted in no table below.
+| Smoothness | RUT | NDX |
+|---:|---:|---:|
+| 0 (linear) | 99.51% | 99.28% |
+| 0.1 | 99.75% | 99.55% |
+| 0.25 | 99.08% | 98.36% |
 
-### Measured on the full book
+### Each fit
 
-| Smoothness | RUT, fitted to the full book | RUT, fitted to the reduced set | NDX, fitted to the full book | NDX, fitted to the reduced set |
-|---:|---:|---:|---:|---:|
-| 0 (linear) | 98.96% | 75.88% | 98.48% | 67.84% |
-| 0.1 | 99.46% | 83.54% | 99.07% | 76.47% |
-| 0.25 | 98.81% | 84.89% | 98.08% | 77.66% |
-
-### Measured on the reduced set
-
-| Smoothness | RUT, fitted to the full book | RUT, fitted to the reduced set | NDX, fitted to the full book | NDX, fitted to the reduced set |
-|---:|---:|---:|---:|---:|
-| 0 (linear) | 99.04% | 99.57% | 98.78% | 99.44% |
-| 0.1 | 99.75% | 99.76% | 99.64% | 99.64% |
-| 0.25 | 99.04% | 98.85% | 98.56% | 98.33% |
-
-### Each fit on the quotes it was fitted to
-
-| Index | Fitted to | Smoothness | Days | Reweighted | Days under 90% | Days under 75% | Worst day | Mean excess (half-spreads) | Median options |
-|---|---|---:|---:|---:|---:|---:|---|---:|---:|
-| RUT | full book | 0 | 5,094 | 0 | 4 | 0 | 2006-09-06, 85.7% | 0.803 | 362 |
-| RUT | full book | 0.1 | 5,094 | 1 | 1 | 0 | 2006-09-06, 78.6% | 0.229 | 362 |
-| RUT | full book | 0.25 | 5,094 | 0 | 27 | 0 | 2020-06-12, 79.5% | 0.216 | 362 |
-| RUT | reduced set | 0 | 5,073 | 0 | 0 | 0 | 2005-09-06, 90.9% | 0.624 | 193 |
-| RUT | reduced set | 0.1 | 5,073 | 1 | 1 | 0 | 2009-10-22, 86.8% | 0.175 | 193 |
-| RUT | reduced set | 0.25 | 5,073 | 2 | 48 | 2 | 2005-07-26, 45.5% | 0.358 | 193 |
-| NDX | full book | 0 | 5,195 | 0 | 21 | 0 | 2005-01-07, 80.0% | 0.823 | 420 |
-| NDX | full book | 0.1 | 5,195 | 9 | 9 | 0 | 2005-01-07, 80.0% | 0.242 | 420 |
-| NDX | full book | 0.25 | 5,195 | 4 | 91 | 2 | 2020-03-20, 68.3% | 0.200 | 420 |
-| NDX | reduced set | 0 | 5,195 | 0 | 3 | 0 | 2005-02-04, 83.3% | 0.343 | 108 |
-| NDX | reduced set | 0.1 | 5,195 | 6 | 5 | 0 | 2005-02-02, 76.9% | 0.161 | 108 |
-| NDX | reduced set | 0.25 | 5,195 | 2 | 113 | 2 | 2022-03-29, 62.2% | 0.384 | 108 |
+| Index | Smoothness | Days | Reweighted | Days under 90% | Days under 75% | Worst day | Mean excess (half-spreads) | Median of daily median excess | Median options |
+|---|---:|---:|---:|---:|---:|---|---:|---:|---:|
+| RUT | 0 | 5,195 | 0 | 0 | 0 | 2024-11-07, 95.0% | 0.773 | 0.229 | 803 |
+| RUT | 0.1 | 5,195 | 0 | 0 | 0 | 2005-08-11, 95.5% | 0.234 | 0.094 | 803 |
+| RUT | 0.25 | 5,195 | 3 | 54 | 2 | 2020-04-16, 73.6% | 0.254 | 0.159 | 803 |
+| NDX | 0 | 5,197 | 0 | 0 | 0 | 2005-05-19, 93.2% | 0.780 | 0.108 | 1,204 |
+| NDX | 0.1 | 5,197 | 5 | 1 | 0 | 2007-07-17, 88.8% | 0.271 | 0.057 | 1,204 |
+| NDX | 0.25 | 5,197 | 3 | 88 | 3 | 2020-03-19, 69.3% | 0.280 | 0.121 | 1,204 |
 
 ### Run time
 
-| Index | Fitted to | Smoothness | Median fit time per day | Total fit time | Wall time, 12 workers |
-|---|---|---:|---:|---:|---:|
-| RUT | full book | 0 | 0.12 s | 0.4 h | in the reduced-set pass |
-| RUT | full book | 0.1 | 0.43 s | 5.5 h | 0.48 h |
-| RUT | full book | 0.25 | 0.24 s | 2.0 h | 0.19 h |
-| RUT | reduced set | 0, 0.1, 0.25 | 0.07–0.17 s | 0.6 h | 0.13 h |
-| NDX | full book | 0 | 0.16 s | 1.9 h | in the reduced-set pass |
-| NDX | full book | 0.1 | 0.70 s | 39.2 h | 3.27 h |
-| NDX | full book | 0.25 | 0.44 s | 21.7 h | 1.82 h |
-| NDX | reduced set | 0, 0.1, 0.25 | 0.05–0.09 s | 0.3 h | 0.22 h |
+| Index | Smoothness | Median fit time per day | Total fit time | Wall time, 12 workers |
+|---|---:|---:|---:|---:|
+| RUT | 0 | 0.41 s | 1.3 h | 0.16 h |
+| RUT | 0.1 | 1.36 s | 13.8 h | 1.23 h |
+| RUT | 0.25 | 1.56 s | 13.7 h | 1.23 h |
+| NDX | 0 | 1.16 s | 8.1 h | 0.77 h |
+| NDX | 0.1 | 9.42 s | 80.2 h | 6.76 h |
+| NDX | 0.25 | 3.86 s | 58.5 h | 4.91 h |
 
-The reduced set is selected from the linear full-book fit, so the first reduced-set pass also computes that fit. The median times are small, but the largest books of 2024–2025 dominate the totals at 0.1 and 0.25: NDX books then have over 2,000 quotes. Downloading and cleaning both indices for 2005–2025 took 14 minutes with four WRDS connections.
-
-- **Linear and 0.1** fit 98.5–99.8% of quotes within bid/ask, close to SPX. The weak days are early: 2005–2006 for both indices, when books are thin.
-- **0.25** misses more in stressed markets, as for SPX: NDX in March 2020 and March 2022, RUT in June 2020. At most two days per index and option set fall under 75%.
-- **The reduced set.** Models fitted to it reach 68–85% of the full book's quotes, more than for SPX (62–68%), and fit their own quotes as well as the full-book models or better. At the median day the reduced set holds 53% of the RUT book and 26% of the NDX book, against 39% for SPX.
+- **Linear and 0.1** fit 99.3–99.8% of quotes within bid/ask; only one day (NDX, 2007-07-17 at 0.1) is under 90%.
+- **0.25** misses more in stressed markets, as for SPX: RUT and NDX in March–April 2020. At most three days per index fall under 75%.
 
 ### Time series
 
-Daily share of quotes within bid/ask: the full-book models on the full book (blue), the reduced-set models on the reduced set (green). Days whose fit was reweighted are marked in orange.
+One column per smoothness; days whose fit was reweighted are marked in orange.
 
-![RUT: share of quotes within bid/ask](../figures/rut-fit-statistics-scope.png)
+![RUT: daily fits to the full book](../figures/rut-fit-statistics-all.png)
 
-![NDX: share of quotes within bid/ask](../figures/ndx-fit-statistics-scope.png)
+![NDX: daily fits to the full book](../figures/ndx-fit-statistics-all.png)
 
 ## Reproducing the results
 
-The batch command stores each day's model and statistics. `openqdata.widb.fitstats` reads them back, evaluates every model on both sets, and writes the tables, one CSV of daily statistics per configuration, and the figures (one per option set, and the fit-scope figure when both sets are read):
+The batch command stores each day's model and statistics. `openqdata.widb.fitstats` reads them back, evaluates every model on the sets given by `--population` (or `--evaluate`), and writes the tables, one CSV of daily statistics per configuration, and the figures (one per option set, and the fit-scope figure when both sets are read):
 
 ```sh
-python -m openqdata.widb.fitstats SPX --period 2005-01-03 2025-08-29 --out /path/outside/git --workers 12   # likewise RUT, NDX with --within-only
+python -m openqdata.widb.fitstats SPX --period 2005-01-03 2025-08-29 --out /path/outside/git --workers 12   # RUT, NDX: --population all
 ```
 
-Nothing is fitted by this command. A day without a cached fit is an error unless `--skip-missing` is given, so the tables always state how many days they cover. `--population` and `--smoothness` restrict it to some configurations. Only the two figures are kept in Git, in `docs/figures`; the tables are copied into this page by hand.
+Nothing is fitted by this command. A day without a cached fit is an error unless `--skip-missing` is given, so the tables always state how many days they cover. `--population` and `--smoothness` restrict it to some configurations. Only the figures are kept in Git, in `docs/figures`; the tables are copied into this page by hand.
 
 In the tables, "Without fit" counts days with a stored fit in which no expiry could be fitted, and "Reweighted" the days whose fit was [reweighted](../arbfree.md#reweighting).
 

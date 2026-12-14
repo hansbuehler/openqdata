@@ -225,9 +225,9 @@ The cost grows with the number of quotes and expiries and with the smoothness. T
 | Problem | Linear | SANOS 0.1 | SANOS 0.25 |
 |---|---:|---:|---:|
 | Walk above: 6 expiries × 41 strikes | 0.08 s | 0.16 s | 0.17 s |
-| SPX reduced set, about 570 quotes (median day) | 0.2 s | 0.9 s | 0.5 s |
-| SPX full book, about 1,500 quotes (median day) | 1.3 s | 26 s | 4.3 s |
+| SPX reduced set, about 570 quotes (median day) | 0.4 s | 1.0 s | 0.9 s |
+| SPX full book, about 2,500 quotes (median day) | 1.3 s | 9.5 s | 23 s |
 
-The walk ran with the default thread settings on one machine. The SPX rows are medians over 2005–2025 from the [benchmark fits](widb/fit-quality.md#run-time), with two threads per fit. Full books of 2024–2025 have about 10,000 quotes and take 25 to 45 minutes at smoothness 0.1. To keep fits fast, fit fewer quotes: the WIDB reduced set keeps at most 1,000 liquid options near the money, and its fits are as good on those quotes as the full-book fits.
+The walk ran with the default thread settings on one machine. The SPX rows are medians over 2005–2025 from the [benchmark fits](widb/fit-quality.md#run-time), with two threads per fit. Full books of 2024–2025 take a median of 20 minutes at smoothness 0.1. To keep fits fast, fit fewer quotes: the WIDB reduced set keeps at most 1,000 liquid options near the money, and its fits are as good on those quotes as the full-book fits.
 
 `timeout_seconds` bounds each solver call. An early-stopped solution is accepted only if it satisfies every constraint, so a fit is either arbitrage-free or fails.

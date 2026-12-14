@@ -47,14 +47,14 @@ export OQ_DATA_ROOT=/path/to/your/data
 python -m openqdata.widb.day SPX --period 2005-01-03 2025-08-29 --workers 4
 ```
 
-**3. Fit.** About 30 hours with 12 workers of 2 threads each (24 cores; keep workers × threads within yours). An interrupted run resumes where it stopped:
+**3. Fit.** About 23 hours with 12 workers of 2 threads each (24 cores; keep workers × threads within yours). An interrupted run resumes where it stopped:
 
 ```sh
 python -m openqdata.widb.arbfree SPX --period 2005-01-03 2025-08-29 --population all --smoothness 0.1 \
     --timeout-seconds 1800 --timeout-seconds 3600 --timeout-seconds 7200 --workers 12 --threads 2
 ```
 
-The reduced set of at most 1,000 options per day (`--population flt`) fits in about 15 minutes, after the linear full-book fit it is selected from (about one hour, computed first if missing). Smoothness `0` gives the linear surface and `0.25` a smoother one. The [batch command](https://github.com/hansbuehler/openqdata/blob/main/docs/widb/pipeline.md#batch-command) documents every option.
+The reduced set of at most 1,000 options per day (`--population flt`) fits in about 15 minutes, after the linear full-book fit it is selected from (under one hour, computed first if missing). Smoothness `0` gives the linear surface and `0.25` a smoother one. The [batch command](https://github.com/hansbuehler/openqdata/blob/main/docs/widb/pipeline.md#batch-command) documents every option.
 
 **4. Check your copy.** This compares the days found and, per day, the numbers of options and expiries fitted and the share of quotes within bid/ask with the published reference:
 
