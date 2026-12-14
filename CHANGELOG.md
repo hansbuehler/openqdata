@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (0.4.0)
+## 0.4.0
 
 - **Not backward compatible:** the full book is cleaned by open interest. `ExpiryFilter` counts strikes with open interest instead of traded strikes (`liquidity="open_interest"`) and weights the implied forward with a kernel around the money (`forward_weighting="kernel"`). The new setting has new cache keys; data built with earlier releases remain valid under `ExpiryFilter(liquidity="traded", forward_weighting="spread")`. `widb.day` and `widb.arbfree` take `--liquidity` and `--forward-weighting`. `liquidity="quotes"` counts every strike with a call and a put quoted.
 - The reduced set keeps the cleaning of the SANOS paper, `REDUCED_SET_FILTER` (traded strikes, spread-weighted forward), and is selected from the linear full-book fit with that cleaning. `fit_sanos_day`, `filter_options_day`, `TimeSeriesDefinition` and the batch command's reduced set use it; `fit_statistics` reads each option set with its own cleaning. Reduced-set data are published for SPX only.
