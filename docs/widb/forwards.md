@@ -23,7 +23,7 @@ lower_K = C_bid − P_ask + DF·K
 upper_K = C_ask − P_bid + DF·K
 ```
 
-1. **Weighted estimate.** Take the mean of the band midpoints over the strikes where both the call and the put traded, weighted by `1 / max(upper_K − lower_K, 0.001)`. Tight at-the-money quotes dominate, but the many wide wing quotes still pull the mean.
+1. **Weighted estimate.** Take the mean of the band midpoints over the strikes where both the call and the put have open interest, weighted by `1 / max(upper_K − lower_K, 0.001)` times a Gaussian kernel in normalized moneyness around a first forward, the weighted median of the midpoints (`kernel_forward`). The kernel widens until at least two such strikes lie on each side of the money. Tight at-the-money quotes dominate and wide wing quotes carry little weight. With `ExpiryFilter(forward_weighting="spread")` (the reduced set, and data built before 0.4.0) the kernel is left out and only traded strikes count.
 2. **Common window.** If all bands overlap, the forwards consistent with every strike form the window `[max lower_K, min upper_K]`. The estimate is clipped into it (`consistent_forward`). This is the weighted least-squares forward under the constraint that no strike is inconsistent.
 3. **No window.** If the bands do not all overlap, no forward reconciles every strike, and the weighted estimate is kept. Moving the forward to wherever most strikes agree was tested on every day and rejected: sparse long-dated wing quotes moved forwards by up to 2%.
 
@@ -41,21 +41,23 @@ The adjusted value is the minimum change that makes the quotes consistent. It is
 
 ## Effect on SPX
 
+All SPX full-book expiries, 2005-01-03 to 2025-08-29:
+
 | Business days to expiry | Expiries | Weighted estimate outside the window | No common forward at the zero-curve rate | No common forward after adjustment | Discount factor moved | Inconsistent strikes before | Inconsistent strikes after |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| under 25 | 49,994 | 0.7% | 0.1% | 0.1% | – | 0.02% | 0.00% |
-| 25–62 | 24,369 | 1.8% | 2.2% | 2.2% | – | 0.15% | 0.12% |
-| 63–125 | 15,058 | 4.4% | 11.0% | 11.0% | – | 1.34% | 1.25% |
-| 126–251 | 10,982 | 6.0% | 18.9% | 0.1% | 18.8% | 4.13% | 0.11% |
-| 252 and more | 5,533 | 7.7% | 37.1% | 0.1% | 37.1% | 7.85% | 0.22% |
+| under 25 | 50,175 | 0.4% | 0.0% | 0.0% | – | 0.01% | 0.00% |
+| 25–62 | 26,934 | 1.8% | 2.0% | 2.0% | – | 0.15% | 0.12% |
+| 63–125 | 23,659 | 3.7% | 8.1% | 8.1% | – | 1.26% | 1.16% |
+| 126–251 | 23,038 | 20.5% | 13.9% | 0.1% | 13.9% | 3.86% | 0.01% |
+| 252 and more | 20,442 | 33.3% | 25.3% | 0.1% | 25.3% | 6.95% | 0.01% |
 
-A strike is inconsistent when the forward lies outside its parity band, so that its call quote and its parity-converted put quote do not overlap. "Before" uses the weighted estimate and the zero-curve discount factor; "after" uses `fwd` and `df`.
+A strike is inconsistent when the forward lies outside its parity band, so that its call quote and its parity-converted put quote do not overlap. "Before" uses the weighted estimate and the zero-curve discount factor; "after" uses `fwd` and `df`. "Weighted estimate outside the window" is measured at the final discount factor.
 
-- **Overall,** inconsistent strikes fall from 0.87% to 0.27% of all quotes.
-- **Near the money** (within 2% of the forward), they fall from 1,617 to 257 of 2.26 million quotes.
-- **Size of the forward correction:** where the weighted estimate lies outside the window, the median distance is 0.7 bp, 99% are under 12.5 bp and the largest is 58 bp.
-- **Size of the rate correction:** 4,115 of the 16,515 expiries from 126 business days were adjusted. The implied change in the annualized rate has a median of +3 bp; 90% lie between −35 bp and +26 bp.
-- **When:** rate corrections are most frequent from 2021: 64% of long expiries in 2021, 42% in 2022, 37% in 2023 and 26% in 2024. Before 2021 they affect under 20% of long expiries in every year except 2013 (23%) and 2014 (33%).
+- **Overall,** inconsistent strikes fall from 1.26% to 0.26% of all quotes.
+- **Near the money** (within 2% of the forward), they fall from 603 to 48 of 2.48 million quotes.
+- **Size of the forward correction:** where the weighted estimate lies outside the window, the median distance is 1.8 bp, 99% are under 60 bp and the largest is 356 bp.
+- **Size of the rate correction:** 8,365 of the 43,480 expiries from 126 business days were adjusted. The implied change in the annualized rate has a median of +1 bp; 90% lie between −69 bp and +25 bp.
+- **When:** rate corrections are most frequent from 2021: 55% of long expiries in 2021, 37% in 2022, 47% in 2023, 37% in 2024 and 16% in 2025. Before 2021 they affect under 20% of long expiries in every year.
 
 A few basis points matter. At 85 business days, a forward error of 2.5 bp moves the call and the parity-converted put about 0.1 volatility points apart, which is more than the at-the-money bid/ask spread.
 
@@ -65,17 +67,17 @@ In each of these, one forward reconciles every strike, and the weighted estimate
 
 | Quote date | Expiry | Business days | Strikes | Estimate outside the window by | Inconsistent strikes at the estimate | After |
 |---|---|---:|---:|---:|---:|---:|
-| 2025-01-14 | 2025-05-16 PM | 85 | 263 | 1.2 bp (too high) | 57 | 1 |
-| 2024-12-24 | 2025-05-30 PM | 106 | 209 | 1.3 bp (too low) | 62 | 0 |
-| 2025-02-26 | 2025-02-28 PM | 2 | 276 | 0.2 bp (too high) | 17 | 1 |
+| 2021-11-17 | 2022-02-18 AM | 63 | 373 | 0.7 bp (too high) | 41 | 0 |
+| 2019-12-12 | 2020-03-20 PM | 67 | 274 | 0.8 bp (too high) | 32 | 0 |
+| 2025-02-05 | 2025-07-31 PM | 121 | 200 | 1.3 bp (too high) | 29 | 0 |
 
 The largest corrections are on long-dated expiries with few quotes:
 
-| Quote date | Expiry | Business days | Correction |
-|---|---|---:|---|
-| 2022-04-12 | 2026-12-18 AM | 1,175 | forward moved 58 bp into the window |
-| 2022-01-26 | 2022-12-30 PM | 234 | forward moved 41 bp into the window |
-| 2023-03-13 | 2027-12-17 AM | 1,196 | discount factor moved by −116 bp in rate |
+| Quote date | Expiry | Business days | Strikes | Correction |
+|---|---|---:|---:|---|
+| 2020-03-18 | 2021-12-17 AM | 442 | 66 | forward moved 356 bp into the window |
+| 2023-09-20 | 2028-12-15 AM | 1,315 | 55 | forward moved 194 bp into the window |
+| 2023-03-24 | 2027-12-17 AM | 1,187 | 52 | discount factor moved by −118 bp in rate |
 
 ## WRDS data issues
 
@@ -83,11 +85,11 @@ These are properties of the WRDS/OptionMetrics inputs that the pipeline corrects
 
 | Issue | What is observed | Treatment |
 |---|---|---|
-| **Provider forwards are unreliable** | `fwd_ref` differs from the parity-implied `fwd` by a median of 1.9 bp, by more than 10 bp on 5.1% of expiries and by more than 50 bp on 0.2%. The median difference was 5–11 bp in 2005–2007 and is 3–4 bp in 2023–2025. The largest is 548 bp (2025-04-04, expiry 2030-12-20 AM). | `fwd_ref` is stored for reference only. Fitting uses `fwd`. The differences come from the index close being one minute later than the quotes and from a dividend yield smoothed over three months and all maturities; see [how the forward is estimated](#how-the-forward-is-estimated). |
+| **Provider forwards are unreliable** | `fwd_ref` differs from the parity-implied `fwd` by a median of 1.9 bp, by more than 10 bp on 7.7% of expiries and by more than 50 bp on 1.4%. The median difference was 4–10 bp in 2005–2007 and is 3–4 bp in 2023–2025. The largest is 558 bp (2023-12-28, expiry 2029-12-21). | `fwd_ref` is stored for reference only. Fitting uses `fwd`. The differences come from the index close being one minute later than the quotes and from a dividend yield smoothed over three months and all maturities; see [how the forward is estimated](#how-the-forward-is-estimated). |
 | **Placeholder forwards** | Some provider forwards equal `spot / 1,000,000`. | Replaced by the spot, with a warning. Forwards below half or above twice the spot, and duplicate expiry keys, are rejected. |
-| **Zero curve inconsistent with the quotes** | From 126 business days, 19% to 37% of expiries admit no common forward at the zero-curve discount factor. | The discount factor is moved the minimum distance; see above. |
+| **Zero curve inconsistent with the quotes** | From 126 business days, 14% to 25% of expiries admit no common forward at the zero-curve discount factor. | The discount factor is moved the minimum distance; see above. |
 | **Spot is not synchronous with the option quotes** | For expiries one to five business days out, the discounted forward differs from `spot` by a median of 4 bp and by more than 10 bp on 13% of expiries. | None: fitting uses the forward. Do not combine `spot` with `fwd` to obtain a dividend yield or a carry. |
-| **Quotes no forward can reconcile** | After the corrections, 0.27% of quotes have a call and a parity-converted put that do not overlap. Between 25 and 125 business days these are 0.1% to 1.3% of quotes. | Kept. The call quote takes the midpoint between the two markets; the fit cannot be inside both. |
+| **Quotes no forward can reconcile** | After the corrections, 0.26% of quotes have a call and a parity-converted put that do not overlap. Between 25 and 125 business days these are 0.1% to 1.2% of quotes. | Kept. The call quote takes the midpoint between the two markets; the fit cannot be inside both. |
 | **Locked, crossed and missing quotes** | Rows with a missing bid or ask, or `bid >= ask`. | Removed before pairing. |
 | **Bad days, expiries and contracts** | Individual dates and option symbols with unusable data, and irregular expiry dates such as the 2025-01-09 market closure. | Dates and symbols are listed in `BAD` in [`bad.py`](../../src/openqdata/widb/bad.py), expiry dates in `IRREGULAR_EXPIRES` in [`day.py`](../../src/openqdata/widb/day.py). All are excluded. |
 

@@ -17,7 +17,7 @@ from openqdata.widb.bad import BAD
 from openqdata.widb.day import ExpiryFilter, enrich_day
 
 TICKERS = ["MXEA", "MXEF", "XEO", "DJX", "MRUT", "XND", "XSP"]
-FILTERS = {"traded": ExpiryFilter(), "open_interest": ExpiryFilter(liquidity="open_interest", forward_weighting="kernel"),
+FILTERS = {"traded": ExpiryFilter(liquidity="traded", forward_weighting="spread"), "open_interest": ExpiryFilter(),
            "quotes": ExpiryFilter(liquidity="quotes", forward_weighting="kernel")}
 FIT = set(sys.argv[1].split(",")) if len(sys.argv) > 1 else set(FILTERS)      # rules to fit; all rules are cleaned
 

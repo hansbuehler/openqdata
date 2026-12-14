@@ -73,9 +73,9 @@ for eta in (None, 0.1, 0.25):
 `compute_market_fit` prices every quote. Despite its name, `pcnt_fit` is the **fraction of quotes outside** bid/ask; `mean_err` and `median_err` give the excess of those outside, in half-spreads. This prints
 
 ```text
-     linear: 100.0% within bid/ask, 0.08 s
-  SANOS 0.1: 100.0% within bid/ask, 0.16 s
- SANOS 0.25:  96.7% within bid/ask, 0.17 s
+     linear: 100.0% within bid/ask, 0.14 s
+  SANOS 0.1: 100.0% within bid/ask, 0.18 s
+ SANOS 0.25:  96.7% within bid/ask, 0.20 s
 ```
 
 The linear surface reaches every quote whenever the quotes are free of arbitrage. A smoother surface is more constrained: at 0.25 it misses a few noisy quotes.
@@ -224,7 +224,7 @@ The cost grows with the number of quotes and expiries and with the smoothness. T
 
 | Problem | Linear | SANOS 0.1 | SANOS 0.25 |
 |---|---:|---:|---:|
-| Walk above: 6 expiries × 41 strikes | 0.08 s | 0.16 s | 0.17 s |
+| Walk above: 6 expiries × 41 strikes | 0.14 s | 0.18 s | 0.20 s |
 | SPX reduced set, about 570 quotes (median day) | 0.4 s | 1.0 s | 0.9 s |
 | SPX full book, about 2,500 quotes (median day) | 1.3 s | 9.5 s | 23 s |
 
