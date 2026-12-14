@@ -6,7 +6,7 @@ The [WIDB benchmark data](pipeline.md) pair cleaned option quotes with an arbitr
 
 A model is fitted to one of two sets of a day's options:
 
-- **Full book (`all`):** every paired quote that passes the cleaning, which keeps expiries with enough strikes with open interest. This is the reference set, published for SPX, RUT and NDX.
+- **Full book (`all`):** every paired quote that passes the [pipeline](pipeline.md), which keeps expiries with enough strikes with open interest. This is the reference set, published for SPX, RUT and NDX.
 - **Reduced set (`flt`):** the setting of the SANOS paper: expiries cleaned by the trade rule (enough strikes where an option traded), then at most 1,000 liquid, near-the-money options. It shows how much faster fitting gets with fewer options, and is published for SPX only.
 
 The code calls the set a model is fitted to its `population`.
@@ -35,7 +35,7 @@ All 5,195 days from 2005-01-03 to 2025-08-29 have a fit for both sets at every l
 | 0.1 | 98.81% | 54.23% |
 | 0.25 | 93.93% | 52.65% |
 
-Mean daily share of the full book's quotes within bid/ask. A model fitted to the reduced set has not seen most of these quotes, so its figures here measure extrapolation, not fit. About 28% of the full book's quotes lie in expiries the reduced set does not contain, mostly long maturities: the cleaning by open interest keeps expiries out to 2.6 years at the median day, the trade rule to 1.0 year. On the expiries both sets contain, the reduced-set model at 0.1 fits 68.6% of the full book's quotes.
+Mean daily share of the full book's quotes within bid/ask. A model fitted to the reduced set has not seen most of these quotes, so its figures here measure extrapolation, not fit. About 28% of the full book's quotes lie in expiries the reduced set does not contain, mostly long maturities: the full-book pipeline, by open interest, keeps expiries out to 2.6 years at the median day, the trade rule to 1.0 year. On the expiries both sets contain, the reduced-set model at 0.1 fits 68.6% of the full book's quotes.
 
 ### Measured on the reduced set
 
@@ -96,7 +96,7 @@ The detailed figures below have one column per smoothness. Their first two rows 
 
 ## Results for RUT and NDX
 
-For RUT and NDX only the full book is published. Their books are smaller than SPX books: the median day has 803 (RUT) and 1,204 (NDX) quotes, against 2,490 for SPX. The cleaning keeps 80% (RUT) and 82% (NDX) of the OptionMetrics options at the median day, against 87% for SPX.
+For RUT and NDX only the full book is published. Their books are smaller than SPX books: the median day has 803 (RUT) and 1,204 (NDX) quotes, against 2,490 for SPX. The [pipeline](pipeline.md) keeps 80% (RUT) and 82% (NDX) of the OptionMetrics options at the median day, against 87% for SPX.
 
 **Days.** Of the 5,197 business days, 2009-02-20 is excluded for RUT (no forward for one expiry; see [excluded dates](#excluded-dates)). On 2006-11-07 no RUT expiry can be fitted; that day is counted in no table below. Every other day is fitted.
 
