@@ -879,6 +879,29 @@ def test_batch_command_retries_failed_days_with_longer_limits_and_writes_the_tim
     assert [d for _, _, d in calls] == days[::-1]
 
 
+def test_batch_refresh_retries_a_failed_day_as_a_refresh(monkeypatch) -> None:
+    # A day whose refresh fails, here in the selection refit of the reduced set, must be refreshed again on the
+    # retry with the next time limit, not accepted from the old caches.
+    from click.testing import CliRunner
+
+    from openqdata.widb import sanos
+    calls = []
+    def rows(ticker, d, mk_arb_free, override_cache_mode, **kwargs):
+        calls.append(("selection", mk_arb_free.timeout_seconds, override_cache_mode))
+        if mk_arb_free.timeout_seconds < 30.:
+            raise RuntimeError("time limit")
+    monkeypatch.setattr(arbfree, "enrich_day", lambda ticker, d, **kwargs: None)
+    monkeypatch.setattr(arbfree, "mk_arb_free_day", rows)
+    monkeypatch.setattr(sanos, "_selected", lambda *args: None)
+    monkeypatch.setattr(sanos, "fit_sanos_day", lambda ticker, d, mk_arb_free, override_cache_mode, **kwargs:
+                        calls.append(("reduced", mk_arb_free.timeout_seconds, override_cache_mode)))
+    monkeypatch.setattr(sanos, "fit_sanos_model_day", lambda *args, **kwargs: calls.append(("cached", None, kwargs["override_cache_mode"])))
+    result = CliRunner().invoke(arbfree.main, ["SPX", "--date", "2005-11-21", "--population", "flt", "--smoothness", "0", "--workers", "1", "--threading",
+                                               "--refresh", "--refresh-selection", "--timeout-seconds", "10", "--timeout-seconds", "30"])
+    assert result.exit_code == 0, result.output
+    assert calls == [("selection", 10., "update"), ("selection", 30., "update"), ("reduced", 30., "update")]
+
+
 def test_fit_statistics_evaluates_cached_daily_fits_on_both_option_sets(monkeypatch) -> None:
     from types import SimpleNamespace
 
@@ -1031,10 +1054,12 @@ def test_migration_order_refreshes_cleaning_full_book_and_selection(tmp_path) ->
             # a fit-only refresh of the reduced set still selects from the old linear fit
             assert CliRunner().invoke(arbfree.main, args + ['--population', 'flt', '--refresh']).exit_code == 0
             assert expiries(model_flt()) == before_flt
-            # 2. full book, 3. reduced set with a new selection
-            assert CliRunner().invoke(arbfree.main, args + ['--population', 'all', '--refresh']).exit_code == 0
+            # 2. reduced set with a new selection: --refresh-selection alone rebuilds it, the full book is not needed
             assert CliRunner().invoke(arbfree.main, args + ['--population', 'flt', '--refresh', '--refresh-selection']).exit_code == 0
-            assert expiries(model_all()) == before_all - 1 and expiries(model_flt()) == before_flt - 1, (before_all, before_flt)
+            assert expiries(model_flt()) == before_flt - 1 and expiries(model_all()) == before_all, (before_all, before_flt)
+            # 3. full book
+            assert CliRunner().invoke(arbfree.main, args + ['--population', 'all', '--refresh']).exit_code == 0
+            assert expiries(model_all()) == before_all - 1, before_all
             assert CliRunner().invoke(arbfree.main, args + ['--population', 'flt', '--refresh-selection']).exit_code != 0   # needs --refresh
         """)
     environment = os.environ.copy()

@@ -1,10 +1,13 @@
 include README.md
 include CHANGELOG.md
 include openqdata.example.toml
-recursive-include docs *.md *.py
-recursive-include src README.md
+recursive-include docs *.md *.py *.png
+recursive-include src README.md *.png
 recursive-include src/openqdata/widb/reference *.csv
 recursive-exclude src *.ipynb
+# the synthetic notebook is executed by the tests; the others need provider data
+include src/openqdata/arbfree/notebooks/viz_bs.ipynb
+include experiments/*.py
 include LICENSE
 include NOTICE
 graft tests

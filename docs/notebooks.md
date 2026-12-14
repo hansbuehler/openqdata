@@ -1,6 +1,6 @@
 # Notebooks
 
-Example notebooks live next to the code they use, under `src/openqdata/<module>/notebooks/`. They are not executed by the tests. Each one needs the access listed here; "downloads" means it fetches missing data from the provider and caches it.
+Example notebooks live next to the code they use, under `src/openqdata/<module>/notebooks/`. The tests execute `arbfree/notebooks/viz_bs.ipynb`, which needs no data; the others are not executed. Each one needs the access listed here; "downloads" means it fetches missing data from the provider and caches it.
 
 | Notebook | Shows | Needs |
 |---|---|---|

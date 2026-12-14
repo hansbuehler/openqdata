@@ -6,6 +6,12 @@
 - The reduced set keeps the cleaning of the SANOS paper, `REDUCED_SET_FILTER` (traded strikes, spread-weighted forward), and is selected from the linear full-book fit with that cleaning. `fit_sanos_day`, `filter_options_day`, `TimeSeriesDefinition` and the batch command's reduced set use it; `fit_statistics` reads each option set with its own cleaning. Reduced-set data are published for SPX only.
 - Fixed: the SANOS surface fit converted HiGHS's interior-point solution to a vertex solution; on large days this step ended imprecise, HiGHS reported an unknown status and the fit restarted in Clarabel, taking two to three times as long. The interior-point solution is now used directly, and each quote's model price enters the linear program once. Results change within the solver's tolerance; the cache version is unchanged, and `--refresh` refits stored fits.
 - Fixed: an expiry for which no strike at intrinsic value can be placed below or above its quotes, or which the volatility checks leave without quotes, is dropped instead of failing the day.
+- Fixed: with `--refresh` and several time limits, the batch command retried a day whose refresh had failed, for example in the selection refit of `--refresh-selection`, in cache mode "on", and could accept the old fits. Retries now refresh as well.
+- Fixed: `MassiveClient.adjustment_factors` let a date with only an adjusted or only an unadjusted close through as a null factor; it now raises. Cache version 0.2. Its docstring lists the columns it returns, `date` and `adjfactor`.
+- The source distribution includes the documentation images, the package images, the synthetic notebook the tests run and the thin-names script, so its tests pass and its documentation builds; the release workflow checks both from the unpacked archive.
+- Documentation: the upgrade recipe for copies built before 0.3.4 also fits RUT on 2018-12-04, uses the trade-rule settings of such copies, and checks every reduced-set level that has a reference; the notebooks page says which notebook the tests run.
+
+## 0.3.6
 
 ## 0.3.6
 

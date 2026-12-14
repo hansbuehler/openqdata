@@ -777,7 +777,7 @@ class MassiveClient(object):
         return self.paginate(url, params)
 
     @_cache(fmt=SubDir.POLARS_PARQUET).cache(
-        "0.1",
+        "0.2",
         uid=lambda ticker, start, end: f"adjfactors/{ticker}/{fmt_date(start)}_{fmt_date(end)}",
         exclude_args=["self"],
     )  # 'self' is excluded fromm the arguments as it does not affect the output.
@@ -789,10 +789,10 @@ class MassiveClient(object):
 
         Returns a Polars frame with:
 
-        * date
-        * close_unadj
-        * close_adj
-        * factor_close = close_adj / close_unadj
+        * ``date``
+        * ``adjfactor``: adjusted close divided by unadjusted close, as Float32.
+
+        Raises ``RuntimeError`` if a date has only one of the two closes, or if a factor is infinite or NaN.
 
         Notes:
 
@@ -834,10 +834,11 @@ class MassiveClient(object):
                 (pl.col("adj_close") / pl.col("unadj_close")).cast(pl.Float32).alias("adjfactor")
             )
         )
-        err = out.filter(pl.col("adjfactor").is_infinite() | pl.col("adjfactor").is_nan())
+        # a date with only one of the two closes gives a null factor after the full join
+        err = out.filter(pl.col("adjfactor").is_null() | pl.col("adjfactor").is_infinite() | pl.col("adjfactor").is_nan())
         if err.height > 0:
             raise RuntimeError(
-                f"Unexpected data error: found infinite/NaN adjustment factor for ticker {ticker} between {fmt_date(start)} and {fmt_date(end)} on {fmt_list(err['date'].head(5).to_list())}. This likely indicates a data error in the underlying bars, e.g. a missing unadjusted close price. Please check the underlying bars and contact the authors if you need help."
+                f"Unexpected data error: found missing, infinite or NaN adjustment factor for ticker {ticker} between {fmt_date(start)} and {fmt_date(end)} on {fmt_list(err['date'].head(5).to_list())}. This likely indicates a data error in the underlying bars, e.g. a missing unadjusted close price. Please check the underlying bars and contact the authors if you need help."
             )
 
         out = out.select(["date", "adjfactor"])

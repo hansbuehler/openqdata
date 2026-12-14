@@ -574,8 +574,9 @@ def main(tickers : list[str],
                 for attempt, timeout_seconds in enumerate(timeouts):
                     mk_arb_free = fit_config(smoothness, timeout_seconds=timeout_seconds, mid_fit_weight=mid_fit_weight,
                                              reweight_max_iter=reweight_max_iter, reweight_min_within=reweight_min_within)
-                    # a refresh recomputes once; the retries only fit what is still missing
-                    cache_mode  = "update" if refresh and attempt == 0 else "on"
+                    # the retries take only the failed days; a refresh stays a refresh, so that a day whose refresh failed part-way
+                    # (for example in the selection refit) is not accepted from the old caches
+                    cache_mode  = "update" if refresh else "on"
                     label       = f"{ticker} '{population}' smoothness {0 if mk_arb_free.smoothness is None else mk_arb_free.smoothness:g}, time limit {timeout_seconds:g}s"
                     failed, worker_seconds = {}, 0.
                     with verbose.write_t(lambda: f"\r{label}: {len(todo)} days:", end='') as tme:

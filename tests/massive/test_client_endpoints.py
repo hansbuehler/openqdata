@@ -49,6 +49,16 @@ def test_frame_endpoint_schemas(client, name, args, kwargs, schema):
     assert result.schema == schema
 
 
+def test_adjustment_factors_reject_a_date_with_one_close_only(client, monkeypatch):
+    # adjusted and unadjusted bars are joined by date: a date missing from one side must not become a null factor
+    def bars(ticker, start, end, adjusted, timespan):
+        days = [date(2020, 8, 28), date(2020, 8, 31)] if adjusted else [date(2020, 8, 28), date(2020, 8, 31), date(2020, 9, 1)]
+        return pl.DataFrame(dict(ts_ms=[datetime(d.year, d.month, d.day, 16) for d in days], close=[100.] * len(days)))
+    monkeypatch.setattr(client, 'fetch_bars', bars)
+    with pytest.raises(RuntimeError, match="missing, infinite or NaN adjustment factor.*2020-09-01"):
+        client.adjustment_factors('AAPL', date(2020, 8, 28), date(2020, 9, 1))
+
+
 def test_corporate_action_values(client):
     dividends = client.get_dividends('SPY', date(2023, 12, 1), date(2024, 1, 3))
     assert dividends.select('ex_dividend_date', 'cash_amount').rows() == [(date(2023, 12, 15), 1.)]

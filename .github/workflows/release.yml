@@ -58,6 +58,14 @@ jobs:
         run: python -m build
       - name: Validate package metadata and README
         run: python -m twine check --strict dist/*
+      - name: Verify the source distribution runs its tests and builds its documentation
+        run: |
+          mkdir -p "$RUNNER_TEMP/sdist" && tar -xzf dist/*.tar.gz -C "$RUNNER_TEMP/sdist"
+          cd "$RUNNER_TEMP"/sdist/openqdata-*
+          python -m venv "$RUNNER_TEMP/sdist-venv"
+          "$RUNNER_TEMP/sdist-venv/bin/python" -m pip install '.[test,docs]'
+          PYTHONDONTWRITEBYTECODE=1 "$RUNNER_TEMP/sdist-venv/bin/python" -m pytest -q -p no:cacheprovider
+          "$RUNNER_TEMP/sdist-venv/bin/python" -m sphinx -b html -q -W --keep-going docs "$RUNNER_TEMP/sdist-docs"
       - name: Verify the installed wheel
         env:
           OQ_DATA_ROOT: ${{ runner.temp }}/openqdata/data
