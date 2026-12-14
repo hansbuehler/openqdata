@@ -37,8 +37,8 @@ def test_share_within_bid_ask_uses_the_tolerance():
     assert compare(local, REFERENCE)["max_within_difference"] == pytest.approx(1.)
 
 
-@pytest.mark.parametrize("ticker,days", [("SPX", 5195), ("RUT", 5196), ("NDX", 5197)])
-@pytest.mark.parametrize("population", ["all", "flt"])
+# The full book is published for all three indices, the reduced set (the SANOS paper setting) for SPX only.
+@pytest.mark.parametrize("ticker,days,population", [("SPX", 5195, "all"), ("RUT", 5196, "all"), ("NDX", 5197, "all"), ("SPX", 5195, "flt")])
 @pytest.mark.parametrize("smoothness", [None, .1, .25])
 def test_published_reference_covers_the_period(ticker, days, population, smoothness):
     reference = read_reference(ticker, population, smoothness)
@@ -73,3 +73,9 @@ def test_verify_command_reports_and_exits(monkeypatch):
     assert bad.exit_code == 1 and "missing locally: 1: 2025-01-03" in bad.output and "different option or expiry counts: 1: 2025-01-02" in bad.output
     only = run("--date", "2025-01-06")                                     # restricted to a day that matches
     assert only.exit_code == 0 and "1 of 1 reference days found" in only.output
+
+
+@pytest.mark.parametrize("ticker", ["RUT", "NDX"])
+def test_reduced_set_reference_is_spx_only(ticker):
+    with pytest.raises(Exception, match="No reference"):
+        read_reference(ticker, "flt", .1)
