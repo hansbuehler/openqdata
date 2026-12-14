@@ -1,4 +1,4 @@
-"""The kernel-weighted forward (v1.1): localized around the money, with a fallback when one side is too thin."""
+"""The kernel-weighted forward: localized around the money, with a fallback when one side is too thin."""
 
 import numpy as np
 
