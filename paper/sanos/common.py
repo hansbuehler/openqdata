@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 
 TICKER = "SPX"
-MID_FIT_WEIGHT = 0.1      # paper setting for MkArbFree
+MID_FIT_WEIGHT = 0.1      # MkArbFree mid-fit weight used for these figures
 TIMEOUT_SECONDS = 600.    # generous solver limit for full-book fits
 
 
@@ -49,7 +49,7 @@ def load_day(d: date, *, live: bool, expiry_filter=None) -> pd.DataFrame:
     """
     Return the cleaned and enriched WIDB day (the full book) for ``TICKER``.
 
-    The default ``expiry_filter`` is ``REDUCED_SET_FILTER``, the paper's cleaning (expiries need traded strikes;
+    The default ``expiry_filter`` is ``REDUCED_SET_FILTER``, the trade-rule cleaning of the original analysis (expiries need traded strikes;
     spread-weighted forward), not the open-interest default of ``ExpiryFilter()``. The cached day is used for
     ``REDUCED_SET_FILTER`` and ``ExpiryFilter()``; any other filter enriches the cached raw day without storing
     the result, so no further cleaned data set is written.

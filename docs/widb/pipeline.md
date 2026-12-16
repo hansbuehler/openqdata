@@ -27,7 +27,7 @@ One row is a **paired call and put** at one strike, expiry and settlement. Fits 
 | Set | Content | Purpose |
 |---|---|---|
 | `all` (full book) | Every row that passes cleaning and expiry validation (expiries with open interest) | The reference data; SPX, RUT and NDX |
-| `flt` (reduced set) | At most 1,000 liquid, near-the-money rows from expiries with traded strikes, the setting of the SANOS paper | Fast fitting; SPX only |
+| `flt` (reduced set) | At most 1,000 liquid, near-the-money rows from expiries with traded strikes, as in the SANOS paper | Fast fitting; SPX only |
 
 ## Stages
 

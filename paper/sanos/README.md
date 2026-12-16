@@ -22,7 +22,7 @@ python paper/sanos/fig_expiry_fits.py --only 2023-07-18:1249 --relax-expiry-filt
 
 ## Settings
 
-Both scripts fit `MkArbFree(no_arb_mode="surface", mid_fit_weight=0.1)` to the cleaned and enriched WIDB book, with the default [`RawDayFilter`](../../docs/widb/pipeline.md#1-cleaning-rawdayfilter-and-collect_raw_day) and the paper's expiry cleaning `REDUCED_SET_FILTER` ([`ExpiryFilter`](../../docs/widb/pipeline.md#2-validation-and-enrichment-expiryfilter-and-enrich_day) with `liquidity="traded"`, `forward_weighting="spread"`), not the open-interest default. The smoothness η is the `smoothness` parameter; `None` is the linear model. The objective and its weight are described under [objective](../../docs/arbfree.md#objective).
+Both scripts fit `MkArbFree(no_arb_mode="surface", mid_fit_weight=0.1)` to the cleaned and enriched WIDB book, with the default [`RawDayFilter`](../../docs/widb/pipeline.md#1-cleaning-rawdayfilter-and-collect_raw_day) and the trade-rule expiry cleaning of the original analysis, `REDUCED_SET_FILTER` ([`ExpiryFilter`](../../docs/widb/pipeline.md#2-validation-and-enrichment-expiryfilter-and-enrich_day) with `liquidity="traded"`, `forward_weighting="spread"`), not the open-interest default. The smoothness η is the `smoothness` parameter; `None` is the linear model. The objective and its weight are described under [objective](../../docs/arbfree.md#objective).
 
 **Per-expiry figures.**
 - "DTE" in the paper's labels counts calendar days. The PM-settled expiry is used where both exist.
@@ -65,3 +65,5 @@ On 2023-03-29 the five quotes outside bid/ask of the 1-DTE expiry are the same f
 ## Differences from the paper
 
 The paper's figures were produced with an earlier implementation of the fitter and an earlier data cleaning. The scripts reproduce the method and the figure layouts; the numbers above differ from the paper's.
+
+The paper states its option selection but not the cleaning of expiries or the forward: Section 1 keeps out-of-the-money options with at least 100 lots traded, Vega/√T of at least 0.1% and expiries with 20 active options; Section 5 fits 1,000 options within 2 ATM-volatility standard deviations with Vega·√T of at least 0.1%. The scripts use the WIDB pipeline instead: `REDUCED_SET_FILTER` for expiries and forwards and, for the full-surface figures, `OptionsFilter` (moneyness window −5 to 2 ATM-volatility standard deviations, minimum log volume and log open interest of 1).

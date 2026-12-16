@@ -4,7 +4,7 @@ Figures "fullfit" (1/6 to 6/6) show a SANOS surface with smoothness eta = 0.25 f
 2025-05-06, one panel per expiry, eight panels per page. This script follows the original analysis
 that produced them:
 
-1. clean and enrich the day with the paper's cleaning: default ``RawDayFilter`` and ``REDUCED_SET_FILTER``
+1. clean and enrich the day with the trade-rule cleaning of the original analysis: default ``RawDayFilter`` and ``REDUCED_SET_FILTER``
    (expiries need traded strikes; spread-weighted forward);
 2. fit the linear arbitrage-free surface ``MkArbFree()`` per expiry and across expiries;
 3. select options with ``OptionsFilter``, capped at 1,000 options closest to ATM (the paper's
