@@ -22,7 +22,7 @@ python paper/sanos/fig_expiry_fits.py --only 2023-07-18:1249 --relax-expiry-filt
 
 ## Settings
 
-Both scripts fit `MkArbFree(no_arb_mode="surface", mid_fit_weight=0.1)` to the cleaned and enriched WIDB book, with the default [`RawDayFilter`](../../docs/widb/pipeline.md#1-cleaning-rawdayfilter-and-collect_raw_day) and [`ExpiryFilter`](../../docs/widb/pipeline.md#2-validation-and-enrichment-expiryfilter-and-enrich_day). The smoothness η is the `smoothness` parameter; `None` is the linear model. The objective and its weight are described under [objective](../../docs/arbfree.md#objective).
+Both scripts fit `MkArbFree(no_arb_mode="surface", mid_fit_weight=0.1)` to the cleaned and enriched WIDB book, with the default [`RawDayFilter`](../../docs/widb/pipeline.md#1-cleaning-rawdayfilter-and-collect_raw_day) and the paper's expiry cleaning `REDUCED_SET_FILTER` ([`ExpiryFilter`](../../docs/widb/pipeline.md#2-validation-and-enrichment-expiryfilter-and-enrich_day) with `liquidity="traded"`, `forward_weighting="spread"`), not the open-interest default. The smoothness η is the `smoothness` parameter; `None` is the linear model. The objective and its weight are described under [objective](../../docs/arbfree.md#objective).
 
 **Per-expiry figures.**
 - "DTE" in the paper's labels counts calendar days. The PM-settled expiry is used where both exist.
@@ -60,7 +60,7 @@ The paper reports 91.4%, 21% and a sub-second fit for the same day.
 
 On 2023-03-29 the five quotes outside bid/ask of the 1-DTE expiry are the same for all three models.
 
-**The 1249-DTE expiry.** The raw OptionMetrics book of 2023-07-18 contains the 2026-12-18 AM expiry with 62 strikes, but only 3 traded calls and 2 traded puts. The default `ExpiryFilter` requires 10 strikes with a traded call or put and 4 with both, so it drops the expiry. `--relax-expiry-filter` sets both requirements to zero and cleans the cached raw day again, without storing the result. The fit then includes all 53 expiries up to it. At η = 0.25 HiGHS stopped with a solver error and the fitter's fallback took over, hence the long fit time.
+**The 1249-DTE expiry.** The raw OptionMetrics book of 2023-07-18 contains the 2026-12-18 AM expiry with 62 strikes, but only 3 traded calls and 2 traded puts. `REDUCED_SET_FILTER` requires 10 strikes with a traded call or put and 4 with both, so it drops the expiry. `--relax-expiry-filter` sets both requirements to zero and cleans the cached raw day again, without storing the result. The fit then includes all 53 expiries up to it. At η = 0.25 HiGHS stopped with a solver error and the fitter's fallback took over, hence the long fit time.
 
 ## Differences from the paper
 

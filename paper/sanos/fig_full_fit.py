@@ -4,7 +4,8 @@ Figures "fullfit" (1/6 to 6/6) show a SANOS surface with smoothness eta = 0.25 f
 2025-05-06, one panel per expiry, eight panels per page. This script follows the original analysis
 that produced them:
 
-1. clean and enrich the day (default ``RawDayFilter`` and ``ExpiryFilter``);
+1. clean and enrich the day with the paper's cleaning: default ``RawDayFilter`` and ``REDUCED_SET_FILTER``
+   (expiries need traded strikes; spread-weighted forward);
 2. fit the linear arbitrage-free surface ``MkArbFree()`` per expiry and across expiries;
 3. select options with ``OptionsFilter``, capped at 1,000 options closest to ATM (the paper's
    count; ``--max-options`` changes it);
@@ -45,11 +46,11 @@ def select_options(d: date, *, live: bool, max_options: int) -> pd.DataFrame:
 
     from openqdata.arbfree.arbfree import MkArbFree
     from openqdata.widb.arbfree import mk_arb_free_day
-    from openqdata.widb.day import ExpiryFilter, RawDayFilter
+    from openqdata.widb.day import REDUCED_SET_FILTER, RawDayFilter
     from openqdata.widb.options_filter import OptionsFilter, filter_options_day
 
-    raw_day_filter, expiry_filter, linear = RawDayFilter(), ExpiryFilter(), MkArbFree()
-    enriched = load_day(d, live=live)
+    raw_day_filter, expiry_filter, linear = RawDayFilter(), REDUCED_SET_FILTER, MkArbFree()
+    enriched = load_day(d, live=live, expiry_filter=expiry_filter)
     # The linear fit is computed from the cached enriched day; it never downloads.
     linear_rows = mk_arb_free_day("SPX", d, enriched_data=enriched, raw_day_filter=raw_day_filter,
                                   expiry_filter=expiry_filter, mk_arb_free=linear,

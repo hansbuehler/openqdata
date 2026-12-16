@@ -166,12 +166,15 @@ def main() -> None:
 
     import matplotlib
     matplotlib.use("Agg")
-    from openqdata.widb.day import ExpiryFilter
+    from dataclasses import replace
+
+    from openqdata.widb.day import REDUCED_SET_FILTER
 
     out = output_dir(args.out)
     fmt = args.format or "pdf"
     cases = CASES if args.only is None else [(s.split(":")[0], int(s.split(":")[1])) for s in args.only]
-    expiry_filter = ExpiryFilter(num_min_either_traded=0, num_min_both_traded=0) if args.relax_expiry_filter else None
+    expiry_filter = (replace(REDUCED_SET_FILTER, num_min_either_traded=0, num_min_both_traded=0)
+                     if args.relax_expiry_filter else REDUCED_SET_FILTER)
 
     for day_str, cdte in cases:
         d = date.fromisoformat(day_str)
@@ -182,7 +185,7 @@ def main() -> None:
         try:
             t = market.index_of_calendar_dte(cdte)
         except LookupError as error:
-            print(f"SKIP {day_str} {cdte} DTE: {error}. The default ExpiryFilter drops expiries with fewer than "
+            print(f"SKIP {day_str} {cdte} DTE: {error}. REDUCED_SET_FILTER drops expiries with fewer than "
                   "10 traded strikes; try --relax-expiry-filter.")
             continue
         print(f"{day_str}: fitting {market.head(t + 1).num_options} options in {t + 1} expiries; "
