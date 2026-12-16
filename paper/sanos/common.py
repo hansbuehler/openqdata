@@ -56,7 +56,13 @@ def load_day(d: date, *, live: bool, expiry_filter=None) -> pd.DataFrame:
     """
     from cdxcore.verbose import Context
 
-    from openqdata.widb.day import REDUCED_SET_FILTER, ExpiryFilter, RawDayFilter, collect_raw_day, enrich_day
+    from openqdata.widb.day import (
+        REDUCED_SET_FILTER,
+        ExpiryFilter,
+        RawDayFilter,
+        collect_raw_day,
+        enrich_day,
+    )
     mode = None if live else "cacheonly"
     expiry_filter = REDUCED_SET_FILTER if expiry_filter is None else expiry_filter
     if expiry_filter in (REDUCED_SET_FILTER, ExpiryFilter()):
