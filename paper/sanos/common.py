@@ -49,7 +49,7 @@ def load_day(d: date, *, live: bool, expiry_filter=None) -> pd.DataFrame:
     """
     Return the cleaned and enriched WIDB day (the full book) for ``TICKER``.
 
-    The default ``expiry_filter`` is ``REDUCED_SET_FILTER``, the trade-rule cleaning of the original analysis (expiries need traded strikes;
+    The default ``expiry_filter`` is ``REDUCED_SET_FILTER``, the cleaning used for the paper (expiries need traded strikes;
     spread-weighted forward), not the open-interest default of ``ExpiryFilter()``. The cached day is used for
     ``REDUCED_SET_FILTER`` and ``ExpiryFilter()``; any other filter enriches the cached raw day without storing
     the result, so no further cleaned data set is written.

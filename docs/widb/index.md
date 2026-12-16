@@ -4,7 +4,7 @@ The WIDB benchmark data are daily SPX, RUT and NDX option quotes from [OptionMet
 
 openqdata does not ship the data: OptionMetrics data are licensed through your WRDS account. You build them with two commands, check them against a published reference, and read them from your own data location.
 
-**What the data cover.** The full book keeps an expiry if enough of its strikes have open interest, so long-dated options, which are quoted but rarely trade, are kept: at the median day the fitted quotes reach 2.6 years for SPX and 2.2 years for RUT and NDX. The reduced set keeps the trade rule of the analysis behind the SANOS paper and is published for SPX only.
+**What the data cover.** The full book keeps an expiry if enough of its strikes have open interest, so long-dated options, which are quoted but rarely trade, are kept: at the median day the fitted quotes reach 2.6 years for SPX and 2.2 years for RUT and NDX. The reduced set, used for the SANOS paper, keeps an expiry only if enough of its strikes traded; it is published for SPX only.
 
 **Resources.** The SPX SANOS 0.1 full-book set takes about 15 GB of disk: 5.4 GB of downloads, 3 GB of cleaned days and 6.3 GB of fits. The fit command below uses 12 workers with 2 threads each, so 24 cores; keep workers × threads within your number of cores.
 

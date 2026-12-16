@@ -7,7 +7,7 @@ The [WIDB benchmark data](pipeline.md) pair cleaned option quotes with an arbitr
 A model is fitted to one of two sets of a day's options:
 
 - **Full book (`all`):** every paired quote that passes the [pipeline](pipeline.md), which keeps expiries with enough strikes with open interest. This is the reference set, published for SPX, RUT and NDX.
-- **Reduced set (`flt`):** at most 1,000 liquid, near-the-money options, as in the SANOS paper, from expiries cleaned by the trade rule (enough strikes where an option traded) of the analysis behind the paper. It shows how much faster fitting gets with fewer options, and is published for SPX only.
+- **Reduced set (`flt`):** at most 1,000 liquid, near-the-money options, as in the SANOS paper. Expiries are kept only if enough of their strikes traded. It shows how much faster fitting gets with fewer options, and is published for SPX only.
 
 The code calls the set a model is fitted to its `population`.
 
