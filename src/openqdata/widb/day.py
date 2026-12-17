@@ -94,8 +94,8 @@ _MAX_IMPLIED_VOL = 5.
 SCHEMA_RAW_DAY = {
     'ticker' : np.dtype('O'),
     'date' : np.dtype("datetime64[ms]"),  # [D] not supported in storage
-    'spot' : np.float32,
-    'spot_prev' : np.float32,
+    'spot' : np.float32,       # index close, not the spot at the time stamp of the option quotes (one minute earlier)
+    'spot_prev' : np.float32,  # previous day's index close
     'call_symbol' : np.dtype("O"),
     'put_symbol' : np.dtype("O"),
     'call_opt_id' : np.int32,

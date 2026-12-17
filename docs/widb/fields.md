@@ -15,7 +15,7 @@ The raw, enriched and fitted schemas are cumulative. The declarations in [day.py
 | `call_opt_id`, `put_opt_id` | Provider contract identifiers. |
 | `expiry`, `expiry_id` | Expiration date and an integer key distinguishing its AM/PM settlement. The key is `year*100000 + month*1000 + day*10 + (0 if is_am else 1)`. |
 | `is_am`, `is_american` | AM settlement and American exercise flags, respectively. |
-| `spot`, `spot_prev` | Current and previous underlying reference close, in underlying price units. These are the values used by the day loader. |
+| `spot`, `spot_prev` | Current and previous index close (4:00 pm ET for SPX), in underlying price units. This is the official close, not the spot at the time stamp of the option quotes, which are taken one minute earlier; see [the spot issue](forwards.md#wrds-data-issues). Use `fwd` with option prices. |
 | `strike` | Contract strike, in underlying price units. |
 | `bdte` | NYSE business days to expiry, reduced by 0.8 for AM settlement and floored at zero; fractional values are intentional. |
 | `tte_y` | Business-year maturity, `bdte / 252`; not calendar days divided by 365. There is no separate stored calendar-DTE column in these daily schemas. |
